@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WoT Skin Studio</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/500.css" />
+  <link rel="stylesheet" href="./static/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./static/vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Studio Bar (48px, single-row, zero overlap) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg class="brand-glyph" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="8" y1="0.5" x2="8" y2="4.5" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="8" y1="11.5" x2="8" y2="15.5" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="0.5" y1="8" x2="4.5" y2="8" stroke="currentColor" stroke-width="1.5"/>
+            <line x1="11.5" y1="8" x2="15.5" y2="8" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
+          </svg>
+          <span class="brand-name">WoT Skin Studio</span>
+        </div>
+
+        <button id="btn-open-tanks" class="tank-selector-btn" title="전차 변경">
+          <span id="current-tank-badge" class="tier-badge">-</span>
+          <span id="current-tank-name">전차 선택</span>
+          <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+
+        <div id="part-config-selectors" class="part-selectors hidden">
+          <select id="sel-turret" class="mini-select" title="포탑 선택"></select>
+          <select id="sel-gun" class="mini-select" title="포신 선택"></select>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="seg-group" id="mode-seg" role="group" aria-label="조작 도구">
+          <button class="seg-btn active" data-mode="surface" title="표면 따라 이동 (1)">표면</button>
+          <button class="seg-btn" data-mode="translate" title="이동 기즈모 (W)">이동</button>
+          <button class="seg-btn" data-mode="rotate" title="회전 기즈모 (E)">회전</button>
+          <button class="seg-btn" data-mode="scale" title="크기 기즈모 (R)">크기</button>
+          <button class="seg-btn seg-mask" data-mode="mask" title="철선·예비궤도·소품 3D 클릭 제외 (X)">부속 제외</button>
+        </div>
+
+        <div class="vdiv"></div>
+
+        <div class="icon-pair">
+          <button id="btn-undo" class="icon-btn" title="실행 취소 (Ctrl+Z)" disabled aria-label="실행 취소">
+            <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+          </button>
+          <button id="btn-redo" class="icon-btn" title="다시 실행 (Ctrl+Y)" disabled aria-label="다시 실행">
+            <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-toggle-overlap" class="toggle-btn" title="UV 겹침 영역을 3D 표면에 표시">
+          <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          <span>UV 겹침</span>
+        </button>
+
+        <button id="btn-toggle-uvpanel" class="toggle-btn" title="2D UV 전개도 및 실시간 베이킹 확인">
+          <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>
+          <span>2D UV</span>
+        </button>
+
+        <div class="vdiv"></div>
+
+        <button id="btn-projects" class="icon-btn" title="프로젝트 저장 / 불러오기" aria-label="프로젝트">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" title="월탱 설치 경로 설정" aria-label="경로 설정">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+
+        <button id="btn-export" class="btn-primary">
+          <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>내보내기</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Studio Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar: Decal Library, Layer Stack & Base Coat -->
+      <aside class="sidebar sidebar-left">
+        <div class="panel-tabs">
+          <button class="tab-btn active" data-tab="decals">데칼 및 레이어</button>
+          <button class="tab-btn" data-tab="paint">베이스 도색</button>
+        </div>
+
+        <!-- TAB 1: Decals & Layers -->
+        <div class="tab-pane active" id="tab-decals">
+          <section class="pane-section">
+            <div class="section-head">
+              <span>데칼 라이브러리</span>
+              <button id="btn-upload-png" class="btn-xs">
+                <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                <span>PNG 추가</span>
+              </button>
+              <input type="file" id="file-png-input" accept="image/png,image/webp,image/jpeg" multiple hidden />
+            </div>
+            <div id="dropzone-lib" class="dropzone">
+              PNG 파일을 여기나 3D 전차 위로 드래그하세요.
+            </div>
+            <div id="decal-library" class="decal-grid"></div>
+          </section>
+
+          <section class="pane-section layers-section">
+            <div class="section-head">
+              <span>레이어 <span id="layer-count" class="mono-count">0</span></span>
+              <button id="btn-clear-layers" class="btn-xs btn-danger-ghost" title="모든 데칼 제거">비우기</button>
+            </div>
+            <div id="layer-list" class="layer-list">
+              <div class="empty-hint">배치된 데칼이 없습니다. 라이브러리에서 PNG를 선택한 뒤 전차를 클릭하세요.</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 2: Base Coat Paint -->
+        <div class="tab-pane" id="tab-paint">
+          <section class="pane-section">
+            <div class="section-head">
+              <span>전체 1차 도색</span>
+              <label class="switch">
+                <input type="checkbox" id="paint-global-enable" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <p class="help-text">데칼 작업 전 원본 도장을 원하는 색으로 먼저 칠합니다. 장갑의 리벳과 웨더링 명암은 유지됩니다.</p>
+
+            <div class="field-row">
+              <label for="paint-global-hex">색상</label>
+              <div class="color-combo">
+                <input type="color" id="paint-global-color" value="#eceff4" />
+                <input type="text" id="paint-global-hex" value="#eceff4" class="hex-input" />
+              </div>
+            </div>
+
+            <div class="swatches" id="paint-swatches">
+              <button class="swatch" data-color="#f2f4f8" style="background:#f2f4f8" title="스노우 화이트"></button>
+              <button class="swatch" data-color="#22262e" style="background:#22262e" title="매트 블랙"></button>
+              <button class="swatch" data-color="#d7dbe2" style="background:#d7dbe2" title="실버 그레이"></button>
+              <button class="swatch" data-color="#f8c8dc" style="background:#f8c8dc" title="사쿠라 핑크"></button>
+              <button class="swatch" data-color="#9cc6f0" style="background:#9cc6f0" title="파스텔 스카이"></button>
+              <button class="swatch" data-color="#29487d" style="background:#29487d" title="미드나잇 네이비"></button>
+              <button class="swatch" data-color="#b82c3a" style="background:#b82c3a" title="크림슨 레드"></button>
+              <button class="swatch" data-color="#d4b483" style="background:#d4b483" title="사막 탄"></button>
+              <button class="swatch" data-color="#4e5e46" style="background:#4e5e46" title="올리브 드랩"></button>
+            </div>
+
+            <div class="field-slider">
+              <div class="field-label"><span>도색 강도</span><span id="val-paint-opacity" class="mono-val">90%</span></div>
+              <input type="range" id="paint-global-opacity" min="0" max="100" value="90" />
+            </div>
+
+            <div class="field-slider">
+              <div class="field-label"><span>원본 웨더링 보존</span><span id="val-paint-detail" class="mono-val">75%</span></div>
+              <input type="range" id="paint-global-detail" min="0" max="100" value="75" />
+            </div>
+
+            <div class="field-row">
+              <label for="paint-global-mode">합성</label>
+              <select id="paint-global-mode" class="select-full">
+                <option value="smart">스마트 리페인트</option>
+                <option value="multiply">Multiply</option>
+                <option value="overlay">Overlay</option>
+              </select>
+            </div>
+
+            <div class="field-block">
+              <label class="inline-chk"><input type="checkbox" id="paint-exclude-mask" checked /> 철선·예비궤도 자동 제외</label>
+            </div>
+
+            <div class="field-block">
+              <span class="sub-label">적용 파츠</span>
+              <div class="chip-checks" id="paint-parts-checks">
+                <label><input type="checkbox" value="hull" checked /> 차체</label>
+                <label><input type="checkbox" value="turret" checked /> 포탑</label>
+                <label><input type="checkbox" value="gun" checked /> 포신</label>
+                <label><input type="checkbox" value="chassis" /> 현가</label>
+              </div>
+            </div>
+          </section>
+
+          <section class="pane-section">
+            <div class="section-head"><span>파츠별 개별 색상</span></div>
+            <div class="per-part-list" id="per-part-paint">
+              <div class="per-part-row" data-role="hull">
+                <label><input type="checkbox" class="pp-en" /> 차체</label>
+                <input type="color" class="pp-col" value="#ffffff" />
+              </div>
+              <div class="per-part-row" data-role="turret">
+                <label><input type="checkbox" class="pp-en" /> 포탑</label>
+                <input type="color" class="pp-col" value="#243b6b" />
+              </div>
+              <div class="per-part-row" data-role="gun">
+                <label><input type="checkbox" class="pp-en" /> 포신</label>
+                <input type="color" class="pp-col" value="#1e222a" />
+              </div>
+              <div class="per-part-row" data-role="chassis">
+                <label><input type="checkbox" class="pp-en" /> 현가</label>
+                <input type="color" class="pp-col" value="#2e333c" />
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center 3D Viewport (The Hero Moment) -->
+      <section class="viewport-wrap">
+        <div id="viewport-canvas" class="viewport-canvas"></div>
+
+        <!-- Place mode hint banner -->
+        <div id="place-banner" class="viewport-banner hidden">
+          <span>전차 표면을 클릭해 데칼을 배치하세요.</span>
+          <button id="btn-cancel-place" class="btn-xs">취소 <kbd>ESC</kbd></button>
+        </div>
+
+        <!-- Piece-pick exclusion mode banner -->
+        <div id="mask-banner" class="viewport-banner banner-mask hidden">
+          <span>부속 제외 모드 — 제외할 철선·궤도·소품을 클릭하세요. (주황: 공식 제외, 파랑: 수동 제외)</span>
+          <button id="btn-reset-manual-mask" class="btn-xs">수동 초기화</button>
+          <button id="btn-exit-mask" class="btn-xs">완료 <kbd>ESC</kbd></button>
+        </div>
+
+        <!-- Loading overlay -->
+        <div id="loading-overlay" class="loading-overlay hidden">
+          <div class="spinner"></div>
+          <div id="loading-text">전차 모델 로딩 중</div>
+        </div>
+
+        <!-- Top-left floating camera, lighting & projector box HUD -->
+        <div class="float-bar float-tl">
+          <div class="hud-pill">
+            <button class="hud-btn cam-btn" data-cam="iso">3/4</button>
+            <button class="hud-btn cam-btn" data-cam="front">정면</button>
+            <button class="hud-btn cam-btn" data-cam="rear">후면</button>
+            <button class="hud-btn cam-btn" data-cam="left">좌측</button>
+            <button class="hud-btn cam-btn" data-cam="right">우측</button>
+            <button class="hud-btn cam-btn" data-cam="top">상단</button>
+          </div>
+          <div class="hud-pill">
+            <button class="hud-btn light-btn active" data-light="hangar">차고</button>
+            <button class="hud-btn light-btn" data-light="daylight">주간</button>
+            <button class="hud-btn light-btn" data-light="flat">플랫</button>
+          </div>
+          <button id="btn-toggle-box" class="hud-toggle active" title="데칼 투영 영역 박스 표시">투영 박스</button>
+        </div>
+
+        <!-- Bottom-left tanks.gg-style circular Turret/Gun Dial & Part Visibility -->
+        <div class="float-bar float-bl dial-dock">
+          <div id="turret-dial" class="turret-dial" title="드래그: 포탑 회전(각도) + 포신 부앙각(반지름) · 더블클릭: 0° 리셋 · 휠: 부앙각 미세조절">
+            <svg id="turret-dial-svg" viewBox="0 0 144 144" width="136" height="136">
+              <!-- Outer dial ring -->
+              <circle cx="72" cy="72" r="66" class="dial-bg" />
+              <circle cx="72" cy="72" r="66" class="dial-ring-outer" />
+              <!-- Optional restricted yaw sector (for turretless TDs) -->
+              <path id="dial-yaw-sector" class="dial-yaw-sector hidden" d="" />
+              <!-- Cardinal tick marks -->
+              <g class="dial-ticks">
+                <line x1="72" y1="6" x2="72" y2="12" />
+                <line x1="138" y1="72" x2="132" y2="72" />
+                <line x1="72" y1="138" x2="72" y2="132" />
+                <line x1="6" y1="72" x2="12" y2="72" />
+              </g>
+              <!-- Min depression & 0° horizontal dashed rings -->
+              <circle id="dial-ring-zero" cx="72" cy="72" r="38" class="dial-ring-zero" />
+              <circle id="dial-ring-min" cx="72" cy="72" r="24" class="dial-ring-inner" />
+              <!-- Rotating turret silhouette & aim line -->
+              <g id="dial-aim-group" transform="rotate(0 72 72)">
+                <line id="dial-aim-line" x1="72" y1="48" x2="72" y2="34" class="dial-aim-line" />
+                <!-- Hull/Turret top-down silhouette -->
+                <path class="dial-silhouette" d="M 59 64 C 59 54 64 49 72 49 C 80 49 85 54 85 64 L 83 84 C 83 90 78 93 72 93 C 66 93 61 90 61 84 Z" />
+                <circle id="dial-handle" cx="72" cy="34" r="3.5" class="dial-handle" />
+              </g>
+              <!-- Center mono readout -->
+              <text id="dial-pitch-text" x="72" y="69" text-anchor="middle" class="dial-readout">0.0°</text>
+              <text id="dial-yaw-text" x="72" y="83" text-anchor="middle" class="dial-readout dial-readout-sub">0.0°</text>
+            </svg>
+          </div>
+
+          <div class="dial-side-controls">
+            <div class="hud-pill part-vis">
+              <label class="hud-chk"><input type="checkbox" class="vis-chk" data-role="hull" checked /><span>차체</span></label>
+              <label class="hud-chk"><input type="checkbox" class="vis-chk" data-role="turret" checked /><span>포탑</span></label>
+              <label class="hud-chk"><input type="checkbox" class="vis-chk" data-role="gun" checked /><span>포신</span></label>
+              <label class="hud-chk"><input type="checkbox" class="vis-chk" data-role="chassis" checked /><span>현가</span></label>
+            </div>
+            <div class="hud-pill dial-util-row">
+              <button class="hud-btn" id="btn-reset-pose" title="포탑·포신 0° 리셋">정면 리셋</button>
+              <span class="hud-sep"></span>
+              <label class="hud-chk" title="추가 기능: 포탑 회전 상태에서도 포탑 표면에 직접 투영 시 좌표를 역변환">
+                <input type="checkbox" id="chk-turret-inv" />
+                <span>회전 중 역변환</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Top-right floating 2D UV Inspector (All-slots live strip + Single zoom view) -->
+        <div id="uv-drawer" class="uv-drawer uv-mode-all hidden">
+          <div class="uv-drawer-head">
+            <div class="seg-group" id="uv-mode-seg">
+              <button class="seg-btn active" data-uvmode="all" title="모든 텍스처 슬롯 동시 보기">전체</button>
+              <button class="seg-btn" data-uvmode="single" title="선택한 슬롯 1장 확대 보기">확대</button>
+            </div>
+            <select id="uv-slot-select" class="mini-select hidden"></select>
+            <button id="btn-close-uv" class="icon-btn icon-btn-sm" aria-label="UV 뷰어 닫기">
+              <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <div class="uv-drawer-subbar">
+            <label class="inline-chk"><input type="checkbox" id="uv-chk-wire" checked /> UV 선</label>
+            <label class="inline-chk"><input type="checkbox" id="uv-chk-overlap" checked /> 겹침 표시</label>
+          </div>
+          <!-- All-slots live strip -->
+          <div id="uv-all-strip" class="uv-all-strip"></div>
+          <!-- Single enlarged slot view -->
+          <div id="uv-single-view" class="hidden">
+            <div class="uv-canvas-wrap">
+              <canvas id="uv-canvas" width="384" height="384"></canvas>
+            </div>
+            <div id="uv-meta-bar" class="uv-meta-bar">-</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar: Active Decal Inspector -->
+      <aside class="sidebar sidebar-right">
+        <div class="panel-header">인스펙터</div>
+
+        <div id="inspector-empty" class="inspector-empty">
+          <div class="guide-card">
+            <h3>작업 순서</h3>
+            <ol>
+              <li>상단에서 편집할 전차를 선택합니다.</li>
+              <li>PNG 이미지를 3D 전차 위로 드래그해 배치합니다.</li>
+              <li>표면 모드나 기즈모로 위치와 크기를 조절합니다.</li>
+              <li>내보내기에서 HD/SD DDS와 <code>.wotmod</code>를 생성합니다.</li>
+            </ol>
+            <div class="shortcut-list">
+              <div><kbd>1</kbd> 표면 이동</div>
+              <div><kbd>W</kbd> 이동 기즈모</div>
+              <div><kbd>E</kbd> 회전 기즈모</div>
+              <div><kbd>R</kbd> 크기 기즈모</div>
+              <div><kbd>X</kbd> 부속 제외</div>
+              <div><kbd>Alt+드래그</kbd> 즉시 이동</div>
+              <div><kbd>Ctrl+Z</kbd> 실행 취소</div>
+              <div><kbd>Del</kbd> 데칼 삭제</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="inspector-body" class="inspector-body hidden">
+          <div class="insp-section">
+            <div class="insp-thumb-row">
+              <img id="insp-thumb" class="insp-thumb" alt="선택된 데칼" />
+              <div class="insp-name-wrap">
+                <input type="text" id="insp-name" class="text-input" placeholder="레이어 이름" />
+                <div class="insp-quick-btns">
+                  <button id="btn-dup-decal" class="btn-xs">복제</button>
+                  <button id="btn-del-decal" class="btn-xs btn-danger-ghost">삭제</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">크기 및 회전</div>
+            <div class="field-row">
+              <label class="inline-chk"><input type="checkbox" id="insp-lock-aspect" checked /> 비율 유지</label>
+              <div class="quick-rot">
+                <button class="btn-xs" data-rot="-90">-90°</button>
+                <button class="btn-xs" data-rot="90">+90°</button>
+              </div>
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>가로</span><span id="val-width" class="mono-val">1.20 m</span></div>
+              <input type="range" id="insp-width" min="0.08" max="6.0" step="0.02" value="1.2" />
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>세로</span><span id="val-height" class="mono-val">1.20 m</span></div>
+              <input type="range" id="insp-height" min="0.08" max="6.0" step="0.02" value="1.2" />
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>표면 회전</span><span id="val-roll" class="mono-val">0°</span></div>
+              <input type="range" id="insp-roll" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="field-row check-pair">
+              <label class="inline-chk"><input type="checkbox" id="insp-flipx" /> 좌우 반전</label>
+              <label class="inline-chk"><input type="checkbox" id="insp-flipy" /> 상하 반전</label>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">투영 방향</div>
+            <div class="field-block">
+              <div class="seg-group seg-full" id="align-mode-seg">
+                <button class="seg-btn active" data-align="smooth" title="주변 표면 평균 법선으로 정렬">평균 법선</button>
+                <button class="seg-btn" data-align="camera" title="현재 카메라 시선 그대로 투영">카메라</button>
+                <button class="seg-btn" data-align="lock" title="각도를 유지한 채 위치만 이동">각도 고정</button>
+              </div>
+              <div class="align-snap-row">
+                <button class="btn-xs" data-snap="camera" title="현재 시선 정면에 맞춤">시선</button>
+                <button class="btn-xs" data-snap="front">정면</button>
+                <button class="btn-xs" data-snap="left">좌</button>
+                <button class="btn-xs" data-snap="right">우</button>
+                <button class="btn-xs" data-snap="top">상단</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">부속품 제외</div>
+            <div class="field-block">
+              <label class="inline-chk" title="월탱 공식 _AO.dds 제외 마스크로 철선·예비궤도·소총·공구를 자동 제외">
+                <input type="checkbox" id="insp-exclude-mask" checked /> 철선·예비궤도 자동 제외
+              </label>
+              <label class="inline-chk" title="공유 UV가 있는 부속품에 번지지 않게 제외">
+                <input type="checkbox" id="insp-exclude-overlap" /> UV 겹침 부속 제외
+              </label>
+              <div class="field-row mask-ctrl-row">
+                <span class="muted-small">수동 제외 <strong id="val-manual-mask-cnt" class="mono-val">0</strong>개</span>
+                <div class="insp-quick-btns">
+                  <button id="btn-pick-mask-mode" class="btn-xs">3D 선택 <kbd>X</kbd></button>
+                  <button id="btn-clear-manual-mask" class="btn-xs btn-danger-ghost">초기화</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">좌우 대칭</div>
+            <div class="field-row check-pair">
+              <label class="inline-chk"><input type="checkbox" id="insp-mirrorx" /> 반대편 투영</label>
+              <label class="inline-chk"><input type="checkbox" id="insp-mirrorflip" checked /> 거울 반전</label>
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">투영 범위</div>
+            <div class="field-block" style="margin-bottom:8px">
+              <label class="inline-chk" title="프로젝터 시점에서 앞면 장갑에만 투영하고 스커트 안쪽·반대편 숨은 면 관통을 차단합니다">
+                <input type="checkbox" id="insp-occlusion" checked /> 가려진 뒷면 차단 (앞면만 투영)
+              </label>
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>깊이</span><span id="val-depth" class="mono-val">2.40 m</span></div>
+              <input type="range" id="insp-depth" min="0.1" max="8.0" step="0.05" value="2.4" />
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>깊이 페이드</span><span id="val-depth-fade" class="mono-val">0.00</span></div>
+              <input type="range" id="insp-depth-fade" min="0.0" max="0.45" step="0.01" value="0.0" />
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>경사 컷오프</span><span id="val-cutoff" class="mono-val">0.14</span></div>
+              <input type="range" id="insp-cutoff" min="-0.2" max="0.85" step="0.01" value="0.14" />
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>경계 페더</span><span id="val-fade" class="mono-val">0.22</span></div>
+              <input type="range" id="insp-fade" min="0.0" max="0.6" step="0.01" value="0.22" />
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">합성 및 질감</div>
+            <div class="field-slider">
+              <div class="field-label"><span>불투명도</span><span id="val-opacity" class="mono-val">100%</span></div>
+              <input type="range" id="insp-opacity" min="0" max="100" step="1" value="100" />
+            </div>
+            <div class="field-row">
+              <label for="insp-blend">블렌드</label>
+              <select id="insp-blend" class="select-full">
+                <option value="normal">Normal</option>
+                <option value="multiply">Multiply</option>
+                <option value="overlay">Overlay</option>
+                <option value="softlight">Soft Light</option>
+                <option value="screen">Screen</option>
+              </select>
+            </div>
+            <div class="field-slider">
+              <div class="field-label"><span>원본 음영 비침</span><span id="val-shade" class="mono-val">20%</span></div>
+              <input type="range" id="insp-shade" min="0" max="100" step="1" value="20" />
+            </div>
+            <div class="field-row">
+              <label for="insp-tint">틴트</label>
+              <input type="color" id="insp-tint" value="#ffffff" />
+            </div>
+          </div>
+
+          <div class="insp-section">
+            <div class="section-mini-title">대상 파츠</div>
+            <div class="chip-checks" id="insp-target-parts">
+              <label><input type="checkbox" value="hull" checked /> 차체</label>
+              <label><input type="checkbox" value="turret" checked /> 포탑</label>
+              <label><input type="checkbox" value="gun" checked /> 포신</label>
+              <label><input type="checkbox" value="chassis" /> 현가</label>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- MODAL: Tank Browser (tanks.gg-style left filter rail + wide tank grid) -->
+  <div id="modal-tanks" class="modal hidden">
+    <div class="modal-card modal-xl">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h2>전차 선택 <span id="tank-total-badge" class="mono-count"></span></h2>
+          <button id="btn-reset-tank-filters" class="btn-xs hidden">필터 초기화</button>
+        </div>
+        <button class="modal-close icon-btn icon-btn-sm" data-close="modal-tanks" aria-label="닫기">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="tank-browser-body">
+        <!-- Left Filter Sidebar: Tier / Type / Nation multi-select -->
+        <aside class="tank-filter-rail">
+          <div class="tf-group">
+            <button class="tf-group-head" data-clear-group="tier" title="클릭 시 티어 필터 해제">
+              <span>티어</span>
+              <span class="tf-count" id="tf-cnt-tier"></span>
+            </button>
+            <div class="tf-tier-grid" id="tf-tiers">
+              <button class="tf-btn" data-tier="11">XI</button>
+              <button class="tf-btn" data-tier="10">X</button>
+              <button class="tf-btn" data-tier="9">IX</button>
+              <button class="tf-btn" data-tier="8">VIII</button>
+              <button class="tf-btn" data-tier="7">VII</button>
+              <button class="tf-btn" data-tier="6">VI</button>
+              <button class="tf-btn" data-tier="5">V</button>
+              <button class="tf-btn" data-tier="4">IV</button>
+              <button class="tf-btn" data-tier="3">III</button>
+              <button class="tf-btn" data-tier="2">II</button>
+              <button class="tf-btn tf-span2" data-tier="1">I</button>
+            </div>
+          </div>
+
+          <div class="tf-group">
+            <button class="tf-group-head" data-clear-group="vclass" title="클릭 시 병과 필터 해제">
+              <span>병과</span>
+              <span class="tf-count" id="tf-cnt-vclass"></span>
+            </button>
+            <div class="tf-list" id="tf-classes"></div>
+          </div>
+
+          <div class="tf-group">
+            <button class="tf-group-head" data-clear-group="nation" title="클릭 시 국가 필터 해제">
+              <span>국가</span>
+              <span class="tf-count" id="tf-cnt-nation"></span>
+            </button>
+            <div class="tf-list" id="tf-nations"></div>
+          </div>
+
+          <div class="tf-group">
+            <button class="tf-group-head" data-clear-group="source" title="클릭 시 구분 필터 해제">
+              <span>구분</span>
+              <span class="tf-count" id="tf-cnt-source"></span>
+            </button>
+            <div class="tf-list" id="tf-sources"></div>
+          </div>
+
+          <div class="tf-group">
+            <button class="tf-group-head" data-clear-group="role" title="클릭 시 역할 필터 해제">
+              <span>역할</span>
+              <span class="tf-count" id="tf-cnt-role"></span>
+            </button>
+            <div class="tf-list" id="tf-roles"></div>
+          </div>
+        </aside>
+
+        <!-- Right Main Search + Tank Grid -->
+        <div class="tank-browser-main">
+          <div class="tank-search-bar">
+            <input type="text" id="tank-search" class="text-input" placeholder="전차명 또는 ID 검색" />
+            <label class="inline-chk chips-right-opt" title="맹공전(7×7)·스토리모드·이벤트 클론 전차까지 모두 표시">
+              <input type="checkbox" id="tank-include-special" /> 이벤트·클론 포함
+            </label>
+          </div>
+          <div class="quick-chips" id="tank-quick-chips">
+            <button class="chip-btn" data-q="Tiger I">Tiger I</button>
+            <button class="chip-btn" data-q="IS-7">IS-7</button>
+            <button class="chip-btn" data-q="M48A5">M48A5</button>
+            <button class="chip-btn" data-q="Leopard 1">Leopard 1</button>
+            <button class="chip-btn" data-q="Maus">Maus</button>
+            <button class="chip-btn" data-q="FV4005">FV4005</button>
+            <button class="chip-btn" data-q="E 100">E 100</button>
+            <button class="chip-btn" data-q="Progetto">Progetto</button>
+          </div>
+          <div id="tank-list" class="tank-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Export DDS / .wotmod -->
+  <div id="modal-export" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>스킨 내보내기</h2>
+        <button class="modal-close icon-btn icon-btn-sm" data-close="modal-export" aria-label="닫기">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-block">
+          <label class="sub-label" for="export-skin-name">스킨 파일명</label>
+          <input type="text" id="export-skin-name" class="text-input" placeholder="custom_skin" />
+        </div>
+
+        <div class="field-block">
+          <span class="sub-label">출력 방식</span>
+          <div class="radio-cards" id="export-modes">
+            <label class="radio-card active" data-server-only="true">
+              <input type="radio" name="export-mode" value="wotmod_install" checked />
+              <div>
+                <strong>월탱 mods 폴더에 .wotmod 바로 설치</strong>
+                <small id="export-mods-path">mods/2.4.2.2 폴더에 단일 패키지로 설치됩니다.</small>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="export-mode" value="wotmod_export" />
+              <div>
+                <strong>.wotmod 패키지 생성 및 다운로드</strong>
+                <small id="export-wotmod-desc">exports 폴더에 저장하거나 브라우저로 바로 다운로드합니다.</small>
+              </div>
+            </label>
+            <label class="radio-card" data-server-only="true">
+              <input type="radio" name="export-mode" value="res_mods" />
+              <div>
+                <strong>res_mods 폴더에 DDS 직접 복사</strong>
+                <small id="export-resmods-path">res_mods/2.4.2.2/vehicles 경로에 HD/SD DDS를 설치합니다.</small>
+              </div>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="export-mode" value="dds_folder" />
+              <div>
+                <strong id="export-dds-title">exports 폴더에 DDS 저장</strong>
+                <small id="export-dds-desc">추가 보정이나 수동 패키징용으로 파일만 저장합니다.</small>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <span class="sub-label">텍스처 슬롯 (원본 HD + SD 자동 쌍 생성)</span>
+          <div id="export-slot-list" class="export-slot-list"></div>
+        </div>
+
+        <div class="field-row check-pair">
+          <label class="inline-chk"><input type="checkbox" id="export-dilation" checked /> UV 이음새 패딩</label>
+          <label class="inline-chk"><input type="checkbox" id="export-png-backup" /> PNG 백업 포함</label>
+        </div>
+
+        <div id="export-result" class="export-result hidden"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost" data-close="modal-export">닫기</button>
+        <button id="btn-run-export" class="btn-primary">내보내기 실행</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Projects -->
+  <div id="modal-projects" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>프로젝트</h2>
+        <button class="modal-close icon-btn icon-btn-sm" data-close="modal-projects" aria-label="닫기">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="save-proj-row">
+          <input type="text" id="proj-save-name" class="text-input" placeholder="프로젝트 이름" />
+          <button id="btn-save-project" class="btn-primary">저장</button>
+        </div>
+        <div id="project-list" class="project-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Settings / Browser WoT Folder Connect -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="settings-modal-title">월탱 클라이언트 연결</h2>
+        <button class="modal-close icon-btn icon-btn-sm" data-close="modal-settings" aria-label="닫기">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <!-- Local Server Mode Path Input -->
+        <div id="server-path-panel" class="field-block">
+          <label class="sub-label" for="input-wot-path">World of Tanks 설치 폴더</label>
+          <input type="text" id="input-wot-path" class="text-input" placeholder="G:\Wargaming.net\World_of_Tanks_ASIA" />
+        </div>
+
+        <!-- GitHub Pages Pure-Browser Folder Picker -->
+        <div id="browser-folder-panel" class="field-block hidden">
+          <p class="help-text" style="margin:0">
+            순수 브라우저 모드에서는 PC에 설치된 <strong>World of Tanks</strong> 폴더(<code>res/packages</code> 포함)를 직접 선택해 3D 모델과 텍스처를 불러옵니다. 모든 파일은 외부 서버로 전송되지 않고 본인 브라우저 안에서만 처리됩니다.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+            <button id="btn-pick-wot-dir" class="btn-primary">World of Tanks 폴더 선택</button>
+            <button id="btn-reconnect-wot-dir" class="btn-ghost hidden">이전 폴더 다시 연결</button>
+          </div>
+          <div id="browser-index-progress" class="mono-val hidden"></div>
+        </div>
+
+        <div id="settings-status-info" class="status-box"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost" data-close="modal-settings">닫기</button>
+        <button id="btn-save-wotpath" class="btn-primary">적용 및 재인덱싱</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="./static/js/app.js"></script>
+</body>
+</html>
