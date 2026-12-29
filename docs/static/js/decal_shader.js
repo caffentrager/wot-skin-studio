@@ -128,7 +128,9 @@ varying float vDepth;
 varying vec2 vUv;
 varying float vExcluded;
 uniform sampler2D uExcludeMaskTex;
+uniform sampler2D uOverlapMaskTex;
 uniform float uUseExcludeMask;
+uniform float uExcludeOverlap;
 
 vec4 packDepth24(float d) {
   vec3 enc = fract(vec3(1.0, 255.0, 65025.0) * clamp(d, 0.0, 0.99998));
@@ -140,6 +142,7 @@ void main() {
   if (vDepth < 0.0 || vDepth > 1.0) discard;
   if (vExcluded > 0.5) discard;
   if (uUseExcludeMask > 0.5 && texture2D(uExcludeMaskTex, vUv).r > 0.65) discard;
+  if (uExcludeOverlap > 0.5 && texture2D(uOverlapMaskTex, vUv).r >= 0.42) discard;
   gl_FragColor = packDepth24(vDepth);
 }
 `;
@@ -667,7 +670,7 @@ export class UVBakeEngine {
         uTint: { value: new THREE.Color(1, 1, 1) },
         uPreserveShade: { value: 0.2 },
         uUseExcludeMask: { value: 1.0 },
-        uExcludeOverlap: { value: 0.0 },
+        uExcludeOverlap: { value: 1.0 },
         uUseOcclusion: { value: 1.0 },
         uOcclusionBias: { value: 0.02 },
       },
@@ -683,7 +686,9 @@ export class UVBakeEngine {
         uPartMatrix: { value: new THREE.Matrix4() },
         uDecalInvMatrix: { value: new THREE.Matrix4() },
         uExcludeMaskTex: { value: this.dummyBlackTex },
+        uOverlapMaskTex: { value: this.dummyBlackTex },
         uUseExcludeMask: { value: 1.0 },
+        uExcludeOverlap: { value: 1.0 },
       },
       side: THREE.DoubleSide,
       depthTest: true,
@@ -915,7 +920,7 @@ export class UVBakeEngine {
   /**
    * Render front-most surface depth from the decal projector's point of view into projDepthRT.
    */
-  _renderProjectorDepth(invMat, targetParts, useExcludeMask = true) {
+  _renderProjectorDepth(invMat, targetParts, useExcludeMask = true, useExcludeOverlap = true) {
     const renderer = this.renderer;
     const prevClear = new THREE.Color();
     const prevAlpha = renderer.getClearAlpha();
@@ -931,8 +936,10 @@ export class UVBakeEngine {
 
     this.projDepthMat.uniforms.uDecalInvMatrix.value.copy(invMat);
     this.projDepthMat.uniforms.uUseExcludeMask.value = useExcludeMask ? 1.0 : 0.0;
+    this.projDepthMat.uniforms.uExcludeOverlap.value = useExcludeOverlap ? 1.0 : 0.0;
     for (const s of this.slots.values()) {
       this.projDepthMat.uniforms.uExcludeMaskTex.value = s.excludeTexture || this.dummyBlackTex;
+      this.projDepthMat.uniforms.uOverlapMaskTex.value = s.maskRT.texture;
       for (const bm of s.bakeMeshes) {
         if (Array.isArray(targetParts) && !targetParts.includes(bm.partRole)) continue;
         this.projDepthMat.uniforms.uPartMatrix.value.copy(bm.partMatrix);
@@ -949,8 +956,9 @@ export class UVBakeEngine {
   /**
    * Bake one slot given basePaint config and ordered decals list.
    * @param {boolean} withDilation - run 2-pass UV seam bleeding (recommended for final export & crisp seams)
+   * @param {Function|null} applyExclusionsFn - optional (exMap, rebuildManualMask) hook for per-decal 3D exclusions
    */
-  bakeSlot(slotKey, basePaint, decals, decalTextures, withDilation = false) {
+  bakeSlot(slotKey, basePaint, decals, decalTextures, withDilation = false, applyExclusionsFn = null) {
     const slot = this.slots.get(slotKey);
     if (!slot) return null;
 
@@ -963,6 +971,9 @@ export class UVBakeEngine {
     let dst = slot.rtB;
 
     // Pass 0: Base texture + optional base coat paint (supports differing per-part paints on shared slots!)
+    if (applyExclusionsFn) {
+      applyExclusionsFn(basePaint?.manualExclusions || {}, true);
+    }
     const rolePaints = slot.bakeMeshes.map((bm) => this._resolvePaintForRole(basePaint, slot, bm.partRole));
     const firstPaint = rolePaints[0] || { enabled: false };
     const uniformAcrossSlot = rolePaints.every(
@@ -1044,10 +1055,16 @@ export class UVBakeEngine {
 
         const useOcc = decal.occlusionTest !== false;
         const useExMask = decal.respectExcludeMask !== false;
+        const useExOverlap = decal.excludeOverlap !== false;
+
+        // Apply this decal's own per-image manual 3D piece exclusions before depth & UV passes
+        if (applyExclusionsFn) {
+          applyExclusionsFn(decal.manualExclusions || {}, false);
+        }
 
         // Optional projector depth map for front-surface-only occlusion
         if (useOcc) {
-          this._renderProjectorDepth(invMat, decal.targetParts, useExMask);
+          this._renderProjectorDepth(invMat, decal.targetParts, useExMask, useExOverlap);
         }
 
         // Step A: copy src -> dst so untouched UV pixels keep previous layers
@@ -1076,7 +1093,7 @@ export class UVBakeEngine {
         this.decalMat.uniforms.uTint.value.copy(tintColor);
         this.decalMat.uniforms.uPreserveShade.value = decal.preserveShade ?? 0.22;
         this.decalMat.uniforms.uUseExcludeMask.value = useExMask ? 1.0 : 0.0;
-        this.decalMat.uniforms.uExcludeOverlap.value = decal.excludeOverlap ? 1.0 : 0.0;
+        this.decalMat.uniforms.uExcludeOverlap.value = (decal.excludeOverlap !== false) ? 1.0 : 0.0;
         this.decalMat.uniforms.uUseOcclusion.value = useOcc ? 1.0 : 0.0;
         // Fixed ~4.5cm world tolerance with 0.012 floor so deep boxes never self-occlude
         const effDepth = Math.max(0.05, decal.depth || 2.4);

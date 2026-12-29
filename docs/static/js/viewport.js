@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/controls/OrbitControls.js';
 import { TransformControls } from '../vendor/controls/TransformControls.js';
-import { UVBakeEngine, computeDecalMatrices } from './decal_shader.js';
+import { UVBakeEngine, computeDecalMatrices } from './decal_shader.js?v=3';
 
 // Subtle 3D overlap overlay shader (shows overlapping UV islands directly on the 3D tank!)
 const OVERLAP_3D_VERT = /* glsl */ `
@@ -787,6 +787,8 @@ export class TankViewport {
     this.slotMetaMap.clear();
     this.overlapOverlays = [];
     this.maskOverlays = [];
+    this._appliedExclSig = '';
+    this._appliedMaskSig = '';
     this.bakeEngine.disposeAll();
   }
 
@@ -1205,6 +1207,8 @@ export class TankViewport {
       arr[verts[i]] = val;
     }
     attr.needsUpdate = true;
+    this._appliedExclSig = '';
+    this._appliedMaskSig = '';
     this.bakeEngine.rebuildManualExcludeMask(mesh.userData.slotKey);
     return isNowExcluded;
   }
@@ -1228,28 +1232,51 @@ export class TankViewport {
     return n;
   }
 
-  setManualExclusions(mapObj = {}) {
+  applyManualExclusionsFast(mapObj = {}, rebuildMask = false) {
+    const keys = mapObj ? Object.keys(mapObj) : [];
+    const sig = keys.length === 0 ? '{}' : JSON.stringify(mapObj);
+    const needAttrUpdate = sig !== this._appliedExclSig;
+    const needMaskRebuild = rebuildMask && sig !== this._appliedMaskSig;
+    if (!needAttrUpdate && !needMaskRebuild) return;
+
     const touchedSlots = new Set();
-    for (const mesh of this.partMeshes) {
-      const comps = mesh.userData.components;
-      if (!comps) continue;
-      // Support both stable (partRole:materialId) keys and legacy numeric meshIndex keys
-      const list = mapObj[mesh.userData.exclusionKey] ?? mapObj[mesh.userData.meshIndex] ?? [];
-      const newSet = new Set(list.filter((cid) => cid >= 0 && cid < comps.compVertices.length));
-      comps.excludedSet = newSet;
-      const attr = mesh.geometry.getAttribute('aExcluded');
-      const arr = attr.array;
-      arr.fill(0);
-      for (const cid of newSet) {
-        const verts = comps.compVertices[cid] || [];
-        for (let i = 0; i < verts.length; i++) arr[verts[i]] = 1.0;
+    if (needAttrUpdate) {
+      for (const mesh of this.partMeshes) {
+        const comps = mesh.userData.components;
+        if (!comps) continue;
+        // Support both stable (partRole:materialId) keys and legacy numeric meshIndex keys
+        const list = (mapObj && (mapObj[mesh.userData.exclusionKey] ?? mapObj[mesh.userData.meshIndex])) || [];
+        const newSet = new Set(list.filter((cid) => cid >= 0 && cid < comps.compVertices.length));
+        const hadAny = comps.excludedSet.size > 0;
+        const hasAny = newSet.size > 0;
+        comps.excludedSet = newSet;
+        if (hadAny || hasAny) {
+          const attr = mesh.geometry.getAttribute('aExcluded');
+          const arr = attr.array;
+          arr.fill(0);
+          for (const cid of newSet) {
+            const verts = comps.compVertices[cid] || [];
+            for (let i = 0; i < verts.length; i++) arr[verts[i]] = 1.0;
+          }
+          attr.needsUpdate = true;
+          touchedSlots.add(mesh.userData.slotKey);
+        }
       }
-      attr.needsUpdate = true;
-      touchedSlots.add(mesh.userData.slotKey);
+      this._appliedExclSig = sig;
     }
-    for (const sk of touchedSlots) {
-      this.bakeEngine.rebuildManualExcludeMask(sk);
+    if (needMaskRebuild) {
+      const targetSlots = touchedSlots.size > 0 ? touchedSlots : new Set(this.slotMeshMap.keys());
+      for (const sk of targetSlots) {
+        this.bakeEngine.rebuildManualExcludeMask(sk);
+      }
+      this._appliedMaskSig = sig;
     }
+  }
+
+  setManualExclusions(mapObj = {}) {
+    this._appliedExclSig = '';
+    this._appliedMaskSig = '';
+    this.applyManualExclusionsFast(mapObj, true);
   }
 
   resetManualExclusions() {

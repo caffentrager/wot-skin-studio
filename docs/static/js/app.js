@@ -3,7 +3,7 @@
  */
 
 import * as THREE from 'three';
-import { TankViewport } from './viewport.js';
+import { TankViewport } from './viewport.js?v=3';
 import { UVInspector } from './uv_inspector.js';
 import { createProvider } from './provider.js?v=2';
 
@@ -139,24 +139,7 @@ class SkinStudioApp {
     // Editable Skin State
     this.decals = [];
     this.activeDecalId = null;
-    this.basePaint = {
-      respectExcludeMask: true,
-      global: {
-        enabled: false,
-        color: '#eceff4',
-        opacity: 0.9,
-        detailPreserve: 0.75,
-        mode: 'smart',
-        targetParts: ['hull', 'turret', 'gun'],
-      },
-      perPart: {
-        hull: { enabled: false, color: '#ffffff', opacity: 0.9, detailPreserve: 0.75, mode: 'smart' },
-        turret: { enabled: false, color: '#243b6b', opacity: 0.9, detailPreserve: 0.75, mode: 'smart' },
-        gun: { enabled: false, color: '#1e222a', opacity: 0.9, detailPreserve: 0.75, mode: 'smart' },
-        chassis: { enabled: false, color: '#2e333c', opacity: 0.9, detailPreserve: 0.75, mode: 'smart' },
-      },
-      includeTracks: false,
-    };
+    this.basePaint = this._defaultBasePaint();
 
     // Undo / Redo history & async concurrency guards
     this.undoStack = [];
@@ -195,11 +178,18 @@ class SkinStudioApp {
         this.pushHistory();
         this.scheduleBake(true);
       },
-      onManualMaskChanged: (_exMap, isExcluded, partRole) => {
+      onManualMaskChanged: (exMap, isExcluded, partRole) => {
+        const active = this.getActiveDecal();
+        if (active) {
+          active.manualExclusions = exMap;
+        } else {
+          this.basePaint.manualExclusions = exMap;
+        }
         this._updateManualMaskCountUI();
         this.pushHistory();
         this.bakeAllSlots(false);
-        this.toast(isExcluded ? `${partRole} 부속 1개 제외됨` : `${partRole} 부속 1개 복구됨`);
+        const scope = active ? `[${active.name}] ` : '[베이스 도색] ';
+        this.toast(isExcluded ? `${scope}${partRole} 부속 1개 제외됨` : `${scope}${partRole} 부속 1개 복구됨`);
       },
     });
 
@@ -453,6 +443,7 @@ class SkinStudioApp {
       if (!keepState) {
         this.decals = [];
         this.activeDecalId = null;
+        this.basePaint.manualExclusions = {};
         this.undoStack = [];
         this.redoStack = [];
         $$('.vis-chk').forEach((chk) => {
@@ -461,15 +452,11 @@ class SkinStudioApp {
         });
         this.pushHistory();
       } else {
-        // Re-apply current part visibility checkboxes and preserve unchanged part exclusions
+        // Re-apply current part visibility checkboxes; per-decal/basePaint exclusions stay intact
         $$('.vis-chk').forEach((chk) => {
           this.viewport.setPartVisibility(chk.dataset.role, chk.checked);
         });
-        if (prevExclusions && Object.keys(prevExclusions).length > 0) {
-          this.viewport.setManualExclusions(prevExclusions);
-        }
       }
-      this._updateManualMaskCountUI();
       this._resetPoseSliders();
       this.renderLayers();
       this.selectDecal(this.activeDecalId);
@@ -722,7 +709,8 @@ class SkinStudioApp {
       tint: '#ffffff',
       preserveShade: 0.2,
       respectExcludeMask: true,
-      excludeOverlap: false,
+      excludeOverlap: true,
+      manualExclusions: {},
       flipX: false,
       flipY: false,
       mirrorX: false,
@@ -744,10 +732,21 @@ class SkinStudioApp {
     return this.decals.find((d) => d.id === this.activeDecalId) || null;
   }
 
+  _getActiveManualExclusions() {
+    const d = this.getActiveDecal();
+    return d ? (d.manualExclusions || {}) : (this.basePaint.manualExclusions || {});
+  }
+
+  _syncActiveExclusionsToViewport() {
+    this.viewport.applyManualExclusionsFast(this._getActiveManualExclusions(), false);
+    this._updateManualMaskCountUI();
+  }
+
   selectDecal(id) {
     this.activeDecalId = id;
     const decal = this.getActiveDecal();
     this.viewport.setActiveDecal(decal);
+    this._syncActiveExclusionsToViewport();
     this.renderLayers();
     this._syncInspectorFromActive();
   }
@@ -847,7 +846,7 @@ class SkinStudioApp {
     $('#val-shade').textContent = `${Math.round((d.preserveShade ?? 0.2) * 100)}%`;
     $('#insp-tint').value = d.tint || '#ffffff';
     $('#insp-exclude-mask').checked = d.respectExcludeMask !== false;
-    $('#insp-exclude-overlap').checked = Boolean(d.excludeOverlap);
+    $('#insp-exclude-overlap').checked = d.excludeOverlap !== false;
     this._updateManualMaskCountUI();
 
     $$('#insp-target-parts input').forEach((chk) => {
@@ -879,15 +878,19 @@ class SkinStudioApp {
 
   bakeAllSlots(withDilation = false) {
     if (!this.tankHeader) return;
+    const applyEx = (exMap, rebuildMask) => this.viewport.applyManualExclusionsFast(exMap, rebuildMask);
     for (const slotKey of this.viewport.bakeEngine.slots.keys()) {
       this.viewport.bakeEngine.bakeSlot(
         slotKey,
         this.basePaint,
         this.decals,
         this.decalTextures,
-        withDilation
+        withDilation,
+        applyEx
       );
     }
+    // Restore active layer's exclusions so 3D 'mask' overlay always highlights the currently selected decal
+    this.viewport.applyManualExclusionsFast(this._getActiveManualExclusions(), false);
     // Debounce 2D UV panel refresh if open (skip during active gizmo/surface drags for smooth 60fps)
     if (!$('#uv-drawer').classList.contains('hidden') && !this._isLiveDragging) {
       clearTimeout(this._uvRefreshTimer);
@@ -937,7 +940,6 @@ class SkinStudioApp {
       decals: this.decals,
       activeDecalId: this.activeDecalId,
       basePaint: this.basePaint,
-      manualExclusions: this.viewport.getManualExclusions(),
     });
   }
 
@@ -968,6 +970,7 @@ class SkinStudioApp {
         chassis: { enabled: false, color: '#2e333c', opacity: 0.9, detailPreserve: 0.75, mode: 'smart' },
       },
       includeTracks: false,
+      manualExclusions: {},
     };
   }
 
@@ -983,6 +986,7 @@ class SkinStudioApp {
       ...raw,
       global: { ...def.global, ...(raw.global || {}) },
       perPart: mergedPerPart,
+      manualExclusions: raw.manualExclusions || {},
     };
   }
 
@@ -1009,7 +1013,8 @@ class SkinStudioApp {
       tint: '#ffffff',
       preserveShade: 0.2,
       respectExcludeMask: true,
-      excludeOverlap: false,
+      excludeOverlap: true,
+      manualExclusions: {},
       flipX: false,
       flipY: false,
       mirrorX: false,
@@ -1021,7 +1026,22 @@ class SkinStudioApp {
   }
 
   async undo() {
-    if (this._historyBusy || this.undoStack.length <= 1) return;
+    if (this._historyBusy || this.undoStack.length === 0) return;
+    const curSnap = this._snapshot();
+    const topSnap = this.undoStack[this.undoStack.length - 1];
+    // If an uncommitted live edit (e.g. active slider/color) exists, revert to topSnap first
+    if (curSnap !== topSnap) {
+      this._historyBusy = true;
+      try {
+        this.redoStack.push(curSnap);
+        await this._restoreSnapshot(topSnap);
+        this._updateUndoButtons();
+      } finally {
+        this._historyBusy = false;
+      }
+      return;
+    }
+    if (this.undoStack.length <= 1) return;
     this._historyBusy = true;
     try {
       const cur = this.undoStack.pop();
@@ -1051,8 +1071,6 @@ class SkinStudioApp {
     this.decals = Array.isArray(s.decals) ? s.decals.map((d) => this._normalizeDecal(d)) : [];
     this.activeDecalId = s.activeDecalId || null;
     this.basePaint = this._mergeBasePaint(s.basePaint);
-    this.viewport.setManualExclusions(s.manualExclusions || {});
-    this._updateManualMaskCountUI();
     await Promise.all(this.decals.map((d) => this.ensureDecalTexture(d.imageUrl).catch(() => null)));
     this._syncPaintUIFromState();
     this.selectDecal(this.activeDecalId);
@@ -1296,10 +1314,12 @@ class SkinStudioApp {
 
     try {
       const useDilation = $('#export-dilation').checked;
+      const applyEx = (exMap, rebuildMask) => this.viewport.applyManualExclusionsFast(exMap, rebuildMask);
       // Re-bake all selected slots with optional UV seam dilation at full native resolution!
       for (const sk of selectedKeys) {
-        this.viewport.bakeEngine.bakeSlot(sk, this.basePaint, this.decals, this.decalTextures, useDilation);
+        this.viewport.bakeEngine.bakeSlot(sk, this.basePaint, this.decals, this.decalTextures, useDilation, applyEx);
       }
+      this.viewport.applyManualExclusionsFast(this._getActiveManualExclusions(), false);
 
       const slotBlobs = [];
       const slotsMeta = [];
@@ -1418,13 +1438,24 @@ class SkinStudioApp {
       this.closeModal('modal-projects');
       const a = data.assembly || { chassisIdx: 0, turretIdx: 0, gunIdx: 0 };
       this.basePaint = this._mergeBasePaint(data.basePaint);
-      this.decals = Array.isArray(data.decals) ? data.decals.map((d) => this._normalizeDecal(d)) : [];
+      const legacyEx = data.manualExclusions && Object.keys(data.manualExclusions).length > 0 ? data.manualExclusions : null;
+      if (legacyEx && Object.keys(this.basePaint.manualExclusions || {}).length === 0) {
+        this.basePaint.manualExclusions = legacyEx;
+      }
+      this.decals = Array.isArray(data.decals)
+        ? data.decals.map((d) => {
+            const norm = this._normalizeDecal(d);
+            if (legacyEx && (!d || d.manualExclusions === undefined)) {
+              norm.manualExclusions = JSON.parse(JSON.stringify(legacyEx));
+            }
+            return norm;
+          })
+        : [];
       this.activeDecalId = this.decals.length ? this.decals[this.decals.length - 1].id : null;
       await Promise.all(this.decals.map((d) => this.ensureDecalTexture(d.imageUrl).catch(() => null)));
       this._syncPaintUIFromState();
       await this.loadTank(data.tankKey, a.chassisIdx || 0, a.turretIdx || 0, a.gunIdx || 0, true);
-      this.viewport.setManualExclusions(data.manualExclusions || {});
-      this._updateManualMaskCountUI();
+      this._syncActiveExclusionsToViewport();
       this.bakeAllSlots(false);
       this.undoStack = [];
       this.redoStack = [];
@@ -1792,11 +1823,16 @@ class SkinStudioApp {
     bindInsp('#insp-exclude-overlap', 'change', (d, el) => { d.excludeOverlap = el.checked; }, true);
 
     const resetManual = () => {
-      this.viewport.resetManualExclusions();
-      this._updateManualMaskCountUI();
+      const active = this.getActiveDecal();
+      if (active) {
+        active.manualExclusions = {};
+      } else {
+        this.basePaint.manualExclusions = {};
+      }
+      this._syncActiveExclusionsToViewport();
       this.pushHistory();
       this.bakeAllSlots(false);
-      this.toast('수동 제외한 부속품을 모두 복구했습니다.');
+      this.toast(active ? `[${active.name}] 수동 제외를 초기화했습니다.` : '수동 제외한 부속품을 모두 복구했습니다.');
     };
     $('#btn-pick-mask-mode').addEventListener('click', () => this._setMode('mask'));
     $('#btn-clear-manual-mask').addEventListener('click', resetManual);
@@ -1997,12 +2033,18 @@ class SkinStudioApp {
         $$('.modal').forEach((m) => m.classList.add('hidden'));
         return;
       }
-      if (e.target.matches('input, select, textarea') || e.isComposing) return;
+      if (e.isComposing) return;
       // Ignore canvas shortcuts while any modal dialog is open
       if ($$('.modal:not(.hidden)').length > 0) return;
 
+      const isTextEditing = e.target.matches(
+        'textarea, input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input:not([type])'
+      );
+
+      // Ctrl+Z / Ctrl+Y works even right after clicking inspector checkboxes, sliders, color pickers, or selects!
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.altKey) {
+        if (isTextEditing) return;
         if (e.code === 'KeyZ') {
           e.preventDefault();
           if (e.shiftKey) this.redo(); else this.undo();
@@ -2013,6 +2055,7 @@ class SkinStudioApp {
         return;
       }
 
+      if (isTextEditing || e.target.matches('select')) return;
       if (e.altKey) return;
       if (e.code === 'Digit1') {
         this._setMode('surface');
@@ -2032,7 +2075,13 @@ class SkinStudioApp {
 
   _updateManualMaskCountUI() {
     const el = $('#val-manual-mask-cnt');
-    if (el) el.textContent = String(this.viewport.getManualExclusionCount());
+    if (!el) return;
+    const ex = this._getActiveManualExclusions();
+    let n = 0;
+    for (const arr of Object.values(ex)) {
+      if (Array.isArray(arr)) n += arr.length;
+    }
+    el.textContent = String(n);
   }
 
   _setMode(mode) {

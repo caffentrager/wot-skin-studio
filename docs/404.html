@@ -433,10 +433,10 @@
                 <input type="checkbox" id="insp-exclude-mask" checked /> 철선·예비궤도 자동 제외
               </label>
               <label class="inline-chk" title="공유 UV가 있는 부속품에 번지지 않게 제외">
-                <input type="checkbox" id="insp-exclude-overlap" /> UV 겹침 부속 제외
+                <input type="checkbox" id="insp-exclude-overlap" checked /> UV 겹침 부속 제외
               </label>
               <div class="field-row mask-ctrl-row">
-                <span class="muted-small">수동 제외 <strong id="val-manual-mask-cnt" class="mono-val">0</strong>개</span>
+                <span class="muted-small" title="현재 선택된 데칼 레이어에만 개별 적용됩니다">이 이미지 수동 제외 <strong id="val-manual-mask-cnt" class="mono-val">0</strong>개</span>
                 <div class="insp-quick-btns">
                   <button id="btn-pick-mask-mode" class="btn-xs">3D 선택 <kbd>X</kbd></button>
                   <button id="btn-clear-manual-mask" class="btn-xs btn-danger-ghost">초기화</button>
@@ -737,6 +737,6 @@
 
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./static/js/app.js?v=2"></script>
+  <script type="module" src="./static/js/app.js?v=3"></script>
 </body>
 </html>
