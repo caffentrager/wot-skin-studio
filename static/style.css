@@ -301,7 +301,7 @@ input[type="text"] {
 }
 
 /* ---------------- Buttons ---------------- */
-.icon-btn, .toggle-btn, .btn-ghost, .btn-primary, .btn-xs {
+.icon-btn, .toggle-btn, .btn-ghost, .btn-save, .btn-primary, .btn-xs {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -319,6 +319,7 @@ input[type="text"] {
 .icon-btn:active:not(:disabled),
 .toggle-btn:active,
 .btn-ghost:active,
+.btn-save:active,
 .btn-primary:active:not(:disabled),
 .btn-xs:active {
   transform: scale(0.98);
@@ -370,6 +371,39 @@ input[type="text"] {
   height: 32px;
   padding: 0 12px;
   background: transparent;
+}
+
+.btn-save {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--bg-raised);
+  border-color: var(--accent-line);
+  color: var(--text);
+  font-weight: 500;
+  position: relative;
+}
+
+.btn-save .save-ico {
+  color: var(--accent-hi);
+}
+
+.btn-save:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.save-dirty-dot {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-hi);
+  margin-left: -2px;
+}
+
+.btn-save.is-dirty .save-dirty-dot {
+  display: inline-block;
 }
 
 .btn-primary {
@@ -2352,7 +2386,7 @@ input[type="color"] {
   .seg-btn {
     padding: 0 7px;
   }
-  .toggle-btn, .btn-ghost {
+  .toggle-btn, .btn-ghost, .btn-save {
     padding: 0 8px;
   }
   .btn-primary {

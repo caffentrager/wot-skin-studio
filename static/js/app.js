@@ -145,6 +145,8 @@ class SkinStudioApp {
     // Undo / Redo history & async concurrency guards
     this.undoStack = [];
     this.redoStack = [];
+    this._savedSnapshot = null;
+    this._currentProjectName = '';
     this._historyBusy = false;
     this._loadSeq = 0;
     this._tankPageLimit = 240;
@@ -483,11 +485,13 @@ class SkinStudioApp {
         this.uvTouchup.disposeAll();
         this.undoStack = [];
         this.redoStack = [];
+        this._currentProjectName = '';
         $$('.vis-chk').forEach((chk) => {
           chk.checked = true;
           this.viewport.setPartVisibility(chk.dataset.role, true);
         });
         this.pushHistory();
+        this._markSavedState();
       } else {
         // Re-apply current part visibility checkboxes; per-decal/basePaint exclusions stay intact
         $$('.vis-chk').forEach((chk) => {
@@ -1163,9 +1167,28 @@ class SkinStudioApp {
     this.bakeAllSlots(false);
   }
 
+  _markSavedState() {
+    this._savedSnapshot = this.undoStack.length
+      ? this.undoStack[this.undoStack.length - 1]
+      : this._snapshot();
+    this._updateDirtyIndicator();
+  }
+
+  _updateDirtyIndicator() {
+    const btn = $('#btn-projects');
+    if (!btn) return;
+    const cur = this.undoStack.length ? this.undoStack[this.undoStack.length - 1] : null;
+    const dirty = Boolean(this._savedSnapshot && cur && cur !== this._savedSnapshot);
+    btn.classList.toggle('is-dirty', dirty);
+    btn.title = dirty
+      ? '프로젝트 저장 / 불러오기 (Ctrl+S · 저장되지 않은 변경사항 있음)'
+      : '프로젝트 저장 / 불러오기 (Ctrl+S)';
+  }
+
   _updateUndoButtons() {
     $('#btn-undo').disabled = this.undoStack.length <= 1;
     $('#btn-redo').disabled = this.redoStack.length === 0;
+    this._updateDirtyIndicator();
   }
 
   // ---------------- Circular Turret & Gun Dial (tanks.gg style) ----------------
@@ -1442,13 +1465,27 @@ class SkinStudioApp {
         btn.textContent = msg;
       });
 
+      let autoSavedName = '';
+      if ($('#export-autosave')?.checked) {
+        try {
+          const targetName = this._currentProjectName || payload.skinName || `${this.tankHeader.config.name} 스킨`;
+          await this.saveCurrentProject(targetName, true);
+          autoSavedName = targetName;
+        } catch (saveErr) {
+          console.warn('Auto-save on export failed:', saveErr);
+        }
+      }
+
       const resBox = $('#export-result');
       const fileLines = data.files.map((f) => `<div>• <code>${this._esc(f.path)}</code> (${f.sizeKB} KB)</div>`).join('');
+      const autoSaveNote = autoSavedName
+        ? `<div style="margin-top:4px;color:var(--ok)">• 프로젝트 자동 저장됨: <strong>${this._esc(autoSavedName)}</strong></div>`
+        : '';
       const canOpenFolder = this.provider.mode === 'server' && data.openFolder;
       const dlAttr = data.downloadName ? `download="${this._esc(data.downloadName)}"` : '';
       resBox.innerHTML = `
         <div><strong>${this._esc(data.message)}</strong></div>
-        <div style="margin-top:4px;color:var(--text-2)">${fileLines}</div>
+        <div style="margin-top:4px;color:var(--text-2)">${fileLines}${autoSaveNote}</div>
         <div class="export-result-actions">
           ${canOpenFolder ? '<button id="btn-open-export-dir" class="btn-xs">탐색기에서 폴더 열기</button>' : ''}
           ${data.downloadUrl ? `<a href="${data.downloadUrl}" ${dlAttr} class="btn-xs" style="text-decoration:none;display:inline-flex;align-items:center">파일 다운로드</a>` : ''}
@@ -1461,7 +1498,7 @@ class SkinStudioApp {
         });
       }
 
-      this.toast(data.message, 'ok');
+      this.toast(autoSavedName ? `${data.message} (프로젝트 자동 저장됨)` : data.message, 'ok');
     } catch (err) {
       console.error(err);
       this.toast(`Export 오류: ${err.message}`, 'err');
@@ -1474,8 +1511,16 @@ class SkinStudioApp {
   // ---------------- Projects Save / Load ----------------
 
   async openProjectsModal() {
+    const inp = $('#proj-save-name');
+    if (inp && !inp.value.trim() && this.tankHeader) {
+      inp.value = this._currentProjectName || `${this.tankHeader.config.name} 스킨`;
+    }
     this.openModal('modal-projects');
     await this.refreshProjectList();
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
   }
 
   async refreshProjectList() {
@@ -1508,9 +1553,10 @@ class SkinStudioApp {
     }
   }
 
-  async saveCurrentProject() {
+  async saveCurrentProject(overrideName = '', silent = false) {
     if (!this.tankHeader) return;
-    const name = $('#proj-save-name').value.trim() || `${this.tankHeader.config.name} 스킨`;
+    const inp = $('#proj-save-name');
+    const name = (overrideName || inp?.value || '').trim() || `${this.tankHeader.config.name} 스킨`;
     const body = {
       name,
       tankKey: this.currentTankKey,
@@ -1522,8 +1568,13 @@ class SkinStudioApp {
       uvTouchups: this.uvTouchup.exportToDataUrls(),
     };
     await this.provider.saveProject(body);
-    this.toast(`프로젝트 "${name}" 저장 완료`, 'ok');
-    await this.refreshProjectList();
+    this._currentProjectName = name;
+    if (inp) inp.value = name;
+    this._markSavedState();
+    if (!silent) {
+      this.toast(`프로젝트 "${name}" 저장 완료`, 'ok');
+      await this.refreshProjectList();
+    }
   }
 
   async loadProject(projectId) {
@@ -1557,7 +1608,11 @@ class SkinStudioApp {
       this.bakeAllSlots(false);
       this.undoStack = [];
       this.redoStack = [];
+      this._currentProjectName = data.name || '';
+      const inp = $('#proj-save-name');
+      if (inp) inp.value = this._currentProjectName;
       this.pushHistory();
+      this._markSavedState();
     } catch (err) {
       console.error(err);
       this.toast(`프로젝트 불러오기 실패: ${err.message}`, 'err');
@@ -2098,6 +2153,12 @@ class SkinStudioApp {
 
     // Projects & Settings (Local server path + Pure-browser folder picker)
     $('#btn-save-project').addEventListener('click', () => this.saveCurrentProject());
+    $('#proj-save-name').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        this.saveCurrentProject();
+      }
+    });
     $('#btn-save-wotpath').addEventListener('click', async () => {
       const wotPath = $('#input-wot-path').value.trim();
       try {
@@ -2162,9 +2223,14 @@ class SkinStudioApp {
         'textarea, input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input:not([type])'
       );
 
-      // Ctrl+Z / Ctrl+Y works even right after clicking inspector checkboxes, sliders, color pickers, or selects!
+      // Ctrl+S opens project save modal; Ctrl+Z / Ctrl+Y works even right after clicking inspector checkboxes, sliders, color pickers, or selects!
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.altKey) {
+        if (e.code === 'KeyS') {
+          e.preventDefault();
+          this.openProjectsModal();
+          return;
+        }
         if (isTextEditing) return;
         if (e.code === 'KeyZ') {
           e.preventDefault();

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/400.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/500.css" />
-  <link rel="stylesheet" href="./static/style.css?v=5" />
+  <link rel="stylesheet" href="./static/style.css?v=6" />
   <script type="importmap">
     {
       "imports": {
@@ -80,12 +80,14 @@
 
         <div class="vdiv"></div>
 
-        <button id="btn-projects" class="icon-btn" title="프로젝트 저장 / 불러오기" aria-label="프로젝트">
-          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-        </button>
-
         <button id="btn-settings" class="icon-btn" title="월탱 설치 경로 설정" aria-label="경로 설정">
           <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+
+        <button id="btn-projects" class="btn-save" title="프로젝트 저장 / 불러오기 (Ctrl+S)" aria-label="프로젝트 저장 및 불러오기">
+          <svg class="ico save-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
+          <span>저장</span>
+          <span class="save-dirty-dot" aria-hidden="true"></span>
         </button>
 
         <button id="btn-export" class="btn-primary">
@@ -390,6 +392,7 @@
               <div><kbd>X</kbd> 부속 제외</div>
               <div><kbd>Alt+드래그</kbd> 즉시 이동</div>
               <div><kbd>Ctrl+Z</kbd> 실행 취소</div>
+              <div><kbd>Ctrl+S</kbd> 프로젝트 저장</div>
               <div><kbd>Del</kbd> 데칼 삭제</div>
             </div>
           </div>
@@ -693,8 +696,9 @@
           <div id="export-slot-list" class="export-slot-list"></div>
         </div>
 
-        <div class="field-row check-pair">
+        <div class="field-row check-pair" style="flex-wrap:wrap;gap:12px">
           <label class="inline-chk"><input type="checkbox" id="export-dilation" checked /> UV 이음새 패딩</label>
+          <label class="inline-chk"><input type="checkbox" id="export-autosave" checked /> 프로젝트 자동 저장</label>
           <label class="inline-chk"><input type="checkbox" id="export-png-backup" /> PNG 백업 포함</label>
         </div>
 
@@ -711,7 +715,7 @@
   <div id="modal-projects" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>프로젝트</h2>
+        <h2>프로젝트 저장 / 불러오기</h2>
         <button class="modal-close icon-btn icon-btn-sm" data-close="modal-projects" aria-label="닫기">
           <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
@@ -719,7 +723,10 @@
       <div class="modal-body">
         <div class="save-proj-row">
           <input type="text" id="proj-save-name" class="text-input" placeholder="프로젝트 이름" />
-          <button id="btn-save-project" class="btn-primary">저장</button>
+          <button id="btn-save-project" class="btn-primary">
+            <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>
+            <span>저장</span>
+          </button>
         </div>
         <div id="project-list" class="project-list"></div>
       </div>
@@ -765,6 +772,6 @@
 
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./static/js/app.js?v=5"></script>
+  <script type="module" src="./static/js/app.js?v=6"></script>
 </body>
 </html>
