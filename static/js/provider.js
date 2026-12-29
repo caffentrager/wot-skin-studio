@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { BrowserWoTVFS } from './web_wot/zip_vfs.js?v=5';
+import { BrowserWoTVFS, hdVariant } from './web_wot/zip_vfs.js?v=5';
 import {
   decodeWotAlbedoCanvas,
   decodeWotExcludeCanvas,
@@ -12,7 +12,9 @@ import {
   decodeWotPbrCanvas,
   exportWotTexturePairBrowser,
   exportWotTexturePairFromRgbaBrowser,
-} from './web_wot/dds_browser.js?v=2';
+  stripDdsAlphaLossless,
+  stripDdsBlueLossless,
+} from './web_wot/dds_browser.js?v=7';
 import { buildStoredZipBlob, buildWotmodBlob, safeAsciiSlug } from './web_wot/wotmod_zip.js';
 import { idbStore } from './web_wot/idb_store.js';
 
@@ -473,6 +475,7 @@ export class BrowserProvider {
     const ddsOutputs = [];
     const pngBackups = [];
     const reportFiles = [];
+    const seenPaths = new Set();
 
     for (let i = 0; i < slotBlobs.length; i++) {
       const { blob, rawRgba, meta } = slotBlobs[i];
@@ -481,12 +484,38 @@ export class BrowserProvider {
         ? await exportWotTexturePairFromRgbaBrowser(rawRgba.rgba, rawRgba.width, rawRgba.height, meta)
         : await exportWotTexturePairBrowser(blob, meta);
       for (const f of pair) {
+        seenPaths.add(f.path.toLowerCase());
         ddsOutputs.push(f);
         reportFiles.push({ path: f.path, sizeKB: Math.round((f.bytes.byteLength / 1024) * 10) / 10 });
       }
       if (payload.includePngBackup && blob) {
         const ab = await blob.arrayBuffer();
         pngBackups.push({ name: `_png_backup/${meta.label}.png`, data: new Uint8Array(ab) });
+      }
+
+      // Losslessly strip _AO alpha (=0) and _GMM blue (=0) so in-game camo/2D styles/paints never cover custom skin
+      if (payload.hideInGameCamo) {
+        const mapJobs = [
+          [meta.aoMap, stripDdsAlphaLossless],
+          [meta.gmmMap, stripDdsBlueLossless],
+        ];
+        for (const [mapPath, patchFn] of mapJobs) {
+          if (!mapPath) continue;
+          const candidates = [hdVariant(mapPath), mapPath];
+          for (const cand of candidates) {
+            if (!cand || !this.vfs.exists(cand)) continue;
+            const canon = this.vfs.canonicalPath(cand);
+            const lk = canon.toLowerCase();
+            if (seenPaths.has(lk)) continue;
+            const origBytes = await this.vfs.readBytes(canon);
+            if (!origBytes) continue;
+            const patched = patchFn(origBytes);
+            if (!patched) continue;
+            seenPaths.add(lk);
+            ddsOutputs.push({ path: canon, bytes: patched });
+            reportFiles.push({ path: canon, sizeKB: Math.round((patched.byteLength / 1024) * 10) / 10 });
+          }
+        }
       }
     }
 

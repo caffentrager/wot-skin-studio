@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { TankViewport } from './viewport.js?v=4';
 import { UVInspector } from './uv_inspector.js?v=4';
 import { UVTouchupController } from './uv_paint.js?v=4';
-import { createProvider } from './provider.js?v=5';
+import { createProvider } from './provider.js?v=7';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1448,7 +1448,13 @@ class SkinStudioApp {
         const rawRgba = this.viewport.bakeEngine.readSlotRawRgba(sk);
         const blob = await this.viewport.bakeEngine.readSlotAsPngBlob(sk);
         if (!blob && !rawRgba) continue;
-        slotsMeta.push({ slotKey: sk, sdPath: meta.sdPath, hdPath: meta.hdPath });
+        slotsMeta.push({
+          slotKey: sk,
+          sdPath: meta.sdPath,
+          hdPath: meta.hdPath,
+          aoPath: meta.aoMap || '',
+          gmmPath: meta.gmmMap || '',
+        });
         slotBlobs.push({ slotKey: sk, blob, rawRgba, meta });
       }
 
@@ -1458,6 +1464,7 @@ class SkinStudioApp {
         skinName: $('#export-skin-name').value.trim() || `${this.tankHeader.config.vehicleId}_skin`,
         mode,
         includePngBackup: $('#export-png-backup').checked,
+        hideInGameCamo: Boolean($('#export-hide-camo')?.checked),
         slots: slotsMeta,
       };
 

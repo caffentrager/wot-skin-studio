@@ -29,6 +29,8 @@ from .dds_codec import (
     decode_wot_normal_png,
     decode_wot_pbr_png,
     export_wot_texture_pair,
+    strip_dds_alpha_lossless,
+    strip_dds_blue_lossless,
 )
 from .wot_vfs import NATION_LABELS, WoTVFS, _hd_variant, _validate_rel_path
 from .wotmod_exporter import (
@@ -485,6 +487,7 @@ async def api_export(
     tank_id = (meta.get("vehicleId") or "tank").strip()
     mode = meta.get("mode", "wotmod_export")
     include_png = bool(meta.get("includePngBackup", False))
+    hide_camo = bool(meta.get("hideInGameCamo", False))
 
     slots_list = meta.get("slots", [])
     by_file_key: Dict[str, Dict[str, Any]] = {}
@@ -520,6 +523,7 @@ async def api_export(
         dds_outputs: List[tuple[str, bytes]] = []
         png_backups: Dict[str, bytes] = {}
         report_files: List[Dict[str, Any]] = []
+        seen_paths: set[str] = set()
 
         for smeta, png_bytes in uploaded_items:
             sd_path = smeta["sdPath"]
@@ -536,6 +540,7 @@ async def api_export(
                 hd_rel_path=hd_path,
             )
             for rel, b in pair:
+                seen_paths.add(rel.lower())
                 dds_outputs.append((rel, b))
                 report_files.append({
                     "path": rel,
@@ -543,6 +548,35 @@ async def api_export(
                 })
             if include_png:
                 png_backups[Path(live_meta["sdPath"]).stem + ".png"] = png_bytes
+
+            # Optionally patch _AO (A=0) and _GMM (B=0) losslessly so in-game camo/2D styles/paints
+            # never cover the custom skin while preserving server-side concealment bonus & AO/PBR!
+            if hide_camo:
+                for raw_map, patch_fn in (
+                    (str(smeta.get("aoPath") or ""), strip_dds_alpha_lossless),
+                    (str(smeta.get("gmmPath") or ""), strip_dds_blue_lossless),
+                ):
+                    safe_map = _validate_rel_path(raw_map)
+                    if not safe_map or not safe_map.lower().startswith("vehicles/"):
+                        continue
+                    for cand in (_hd_variant(safe_map), safe_map):
+                        if not cand or not vfs.exists(cand):
+                            continue
+                        canon = vfs.canonical_path(cand)
+                        if canon.lower() in seen_paths:
+                            continue
+                        orig_bytes = vfs.read_bytes(canon)
+                        if not orig_bytes:
+                            continue
+                        patched = patch_fn(orig_bytes)
+                        if not patched:
+                            continue
+                        seen_paths.add(canon.lower())
+                        dds_outputs.append((canon, patched))
+                        report_files.append({
+                            "path": canon,
+                            "sizeKB": round(len(patched) / 1024.0, 1),
+                        })
 
         result: Dict[str, Any] = {
             "ok": True,

@@ -576,3 +576,56 @@ export async function exportWotTexturePairBrowser(bakedPngBlob, slotMeta) {
   }
   return outputs;
 }
+
+/**
+ * Losslessly zero alpha channel (=0) across all mipmaps of a WoT _AO.dds (DXT5 / DX10 BC3).
+ * Hides in-game camouflage & 2D styles while keeping _AO.R (decal mask) & _AO.G (AO) bit-exact.
+ * Returns null for DXT1 _AO textures (non-camo parts like chassis/tracks).
+ */
+export function stripDdsAlphaLossless(ddsBytes) {
+  const hdr = parseDdsHeader(ddsBytes);
+  if (!hdr) return null;
+  const isBc3 = hdr.fourcc === 'DXT5' || (hdr.fourcc === 'DX10' && (hdr.dxgi_format === 77 || hdr.dxgi_format === 78));
+  if (!isBc3) return null;
+  const headerLen = hdr.fourcc === 'DX10' ? 148 : 128;
+  const out = new Uint8Array(ddsBytes);
+  const nBlocks = Math.floor((out.byteLength - headerLen) / 16);
+  for (let i = 0; i < nBlocks; i++) {
+    const off = headerLen + i * 16;
+    out[off] = 0; out[off + 1] = 0; out[off + 2] = 0; out[off + 3] = 0;
+    out[off + 4] = 0; out[off + 5] = 0; out[off + 6] = 0; out[off + 7] = 0;
+  }
+  return out;
+}
+
+/**
+ * Losslessly zero blue channel (=0) across all mipmaps of a WoT _GMM.dds (DXT1/DXT5/DX10 BC1/BC3).
+ * Hides in-game paints & 2D styles while keeping _GMM.R (metallic) & _GMM.G (gloss) bit-exact.
+ */
+export function stripDdsBlueLossless(ddsBytes) {
+  const hdr = parseDdsHeader(ddsBytes);
+  if (!hdr) return null;
+  const isBc1 = hdr.fourcc === 'DXT1' || (hdr.fourcc === 'DX10' && (hdr.dxgi_format === 71 || hdr.dxgi_format === 72));
+  const isBc3 = hdr.fourcc === 'DXT5' || (hdr.fourcc === 'DX10' && (hdr.dxgi_format === 77 || hdr.dxgi_format === 78));
+  if (!isBc1 && !isBc3) return null;
+
+  const headerLen = hdr.fourcc === 'DX10' ? 148 : 128;
+  const out = new Uint8Array(ddsBytes);
+  const dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  const stride = isBc3 ? 16 : 8;
+  const colorOff = isBc3 ? 8 : 0;
+  const nBlocks = Math.floor((out.byteLength - headerLen) / stride);
+  for (let i = 0; i < nBlocks; i++) {
+    const off = headerLen + i * stride + colorOff;
+    const origQ0 = dv.getUint16(off, true);
+    const origQ1 = dv.getUint16(off + 2, true);
+    const q0 = origQ0 & 0xffe0;
+    const q1 = origQ1 & 0xffe0;
+    dv.setUint16(off, q0, true);
+    dv.setUint16(off + 2, q1, true);
+    if (origQ0 > origQ1 && q0 === q1) {
+      dv.setUint32(off + 4, 0, true);
+    }
+  }
+  return out;
+}

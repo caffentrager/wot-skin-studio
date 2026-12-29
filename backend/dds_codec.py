@@ -376,3 +376,115 @@ def export_wot_texture_pair(
         results.append((sd_rel_path, encode_dds(src, fourcc="DXT1", mip_count=0)))
 
     return results
+
+
+def strip_dds_alpha_lossless(dds_bytes: bytes) -> Optional[bytes]:
+    """Zero alpha channel (=0) across all mipmaps of a WoT _AO.dds without losing RGB.
+
+    In WoT's PBS_tank_colourised shader, excludeMaskAndAOMap.a (_AO.A) gates in-game camouflage
+    and 2D style projection, while _AO.R (decal mask) and _AO.G (Ambient Occlusion) remain
+    bit-exact across every mip level. Returns None for DXT1 _AO textures (no camo alpha channel).
+    """
+    hdr = parse_dds_header(dds_bytes)
+    is_bc3 = hdr.fourcc == "DXT5" or (hdr.fourcc == "DX10" and hdr.dxgi_format in (77, 78))
+    if is_bc3:
+        header_len = 148 if hdr.fourcc == "DX10" else 128
+        out = bytearray(dds_bytes)
+        n_blocks = (len(out) - header_len) // 16
+        if n_blocks > 0:
+            mv = np.frombuffer(out, dtype=np.uint8, offset=header_len, count=n_blocks * 16).reshape(n_blocks, 16)
+            mv[:, :8] = 0
+        return bytes(out)
+
+    # Modern Tier XI / newer tanks using BC7 (DX10 dxgi=98/99): decode, zero alpha, re-encode with -sepalpha
+    if hdr.fourcc == "DX10" and hdr.dxgi_format in (98, 99) and TEXCONV_EXE.exists():
+        img = decode_dds_to_rgba(dds_bytes)
+        arr = np.asarray(img).copy()
+        arr[:, :, 3] = 0
+        m_arg = "1" if hdr.mip_count == 1 else "0"
+        tc_fmt = DXGI_TO_TEXCONV.get(hdr.dxgi_format, "BC7_UNORM")
+        with tempfile.TemporaryDirectory() as td:
+            in_png = os.path.join(td, "in.png")
+            out_dds = os.path.join(td, "in.dds")
+            Image.fromarray(arr, mode="RGBA").save(in_png, format="PNG")
+            cmd = [str(TEXCONV_EXE), "-f", tc_fmt, "-m", m_arg, "-sepalpha", "-dx10", "-y", "-nologo", "-o", td, in_png]
+            res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+            if res.returncode == 0 and os.path.exists(out_dds):
+                return Path(out_dds).read_bytes()
+
+    return None
+
+
+def strip_dds_blue_lossless(dds_bytes: bytes) -> Optional[bytes]:
+    """Zero blue channel (=0) across all mipmaps of a WoT _GMM.dds without re-encoding R/G.
+
+    In WoT's PBS_tank_colourised shader, metallicGlossMap.b (_GMM.B) is the repaint/2D-style mask.
+    Zeroing the 5-bit blue field in every DXT1/DXT5 RGB565 block disables in-game paints & 2D styles
+    while keeping _GMM.R (metallic) and _GMM.G (gloss/roughness) 100% bit-exact across all mips.
+    """
+    hdr = parse_dds_header(dds_bytes)
+    is_bc1 = hdr.fourcc == "DXT1" or (hdr.fourcc == "DX10" and hdr.dxgi_format in (71, 72))
+    is_bc3 = hdr.fourcc == "DXT5" or (hdr.fourcc == "DX10" and hdr.dxgi_format in (77, 78))
+
+    if is_bc1:
+        header_len = 148 if hdr.fourcc == "DX10" else 128
+        out = bytearray(dds_bytes)
+        n_blocks = (len(out) - header_len) // 8
+        if n_blocks > 0:
+            blocks = np.frombuffer(
+                out,
+                dtype=np.dtype([("q0", "<u2"), ("q1", "<u2"), ("idx", "<u4")]),
+                offset=header_len,
+                count=n_blocks,
+            )
+            orig_q0 = blocks["q0"].copy()
+            orig_q1 = blocks["q1"].copy()
+            q0 = orig_q0 & np.uint16(0xFFE0)
+            q1 = orig_q1 & np.uint16(0xFFE0)
+            idx = blocks["idx"].copy()
+            collapsed = (orig_q0 > orig_q1) & (q0 == q1)
+            idx[collapsed] = 0
+            blocks["q0"] = q0
+            blocks["q1"] = q1
+            blocks["idx"] = idx
+        return bytes(out)
+
+    if is_bc3:
+        header_len = 148 if hdr.fourcc == "DX10" else 128
+        out = bytearray(dds_bytes)
+        n_blocks = (len(out) - header_len) // 16
+        if n_blocks > 0:
+            blocks = np.frombuffer(
+                out,
+                dtype=np.dtype([("alpha", "V8"), ("q0", "<u2"), ("q1", "<u2"), ("idx", "<u4")]),
+                offset=header_len,
+                count=n_blocks,
+            )
+            orig_q0 = blocks["q0"].copy()
+            orig_q1 = blocks["q1"].copy()
+            q0 = orig_q0 & np.uint16(0xFFE0)
+            q1 = orig_q1 & np.uint16(0xFFE0)
+            idx = blocks["idx"].copy()
+            collapsed = (orig_q0 > orig_q1) & (q0 == q1)
+            idx[collapsed] = 0
+            blocks["q0"] = q0
+            blocks["q1"] = q1
+            blocks["idx"] = idx
+        return bytes(out)
+
+    if hdr.fourcc == "DX10" and hdr.dxgi_format in (98, 99) and TEXCONV_EXE.exists():
+        img = decode_dds_to_rgba(dds_bytes)
+        arr = np.asarray(img).copy()
+        arr[:, :, 2] = 0
+        m_arg = "1" if hdr.mip_count == 1 else "0"
+        tc_fmt = DXGI_TO_TEXCONV.get(hdr.dxgi_format, "BC7_UNORM")
+        with tempfile.TemporaryDirectory() as td:
+            in_png = os.path.join(td, "in.png")
+            out_dds = os.path.join(td, "in.dds")
+            Image.fromarray(arr, mode="RGBA").save(in_png, format="PNG")
+            cmd = [str(TEXCONV_EXE), "-f", tc_fmt, "-m", m_arg, "-dx10", "-y", "-nologo", "-o", td, in_png]
+            res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+            if res.returncode == 0 and os.path.exists(out_dds):
+                return Path(out_dds).read_bytes()
+
+    return None
