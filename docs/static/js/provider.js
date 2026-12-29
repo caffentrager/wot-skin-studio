@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { BrowserWoTVFS } from './web_wot/zip_vfs.js?v=2';
+import { BrowserWoTVFS } from './web_wot/zip_vfs.js?v=5';
 import {
   decodeWotAlbedoCanvas,
   decodeWotExcludeCanvas,
@@ -198,6 +198,10 @@ export class ServerProvider {
       body: JSON.stringify({ path }),
     });
   }
+
+  async ensureWritePermission() {
+    return true;
+  }
 }
 
 // =========================================================================
@@ -209,10 +213,67 @@ export class BrowserProvider {
     this.vfs = new BrowserWoTVFS();
     this._decalObjectUrls = new Map(); // decal id -> objectURL
     this._cachedHandle = null;
+    this._lastExportUrl = null;
+  }
+
+  _makeExportUrl(blob) {
+    if (this._lastExportUrl) {
+      URL.revokeObjectURL(this._lastExportUrl);
+    }
+    this._lastExportUrl = URL.createObjectURL(blob);
+    return this._lastExportUrl;
   }
 
   supportsDirectoryPicker() {
     return typeof window.showDirectoryPicker === 'function';
+  }
+
+  supportsDirectInstall() {
+    return this.supportsDirectoryPicker();
+  }
+
+  async ensureWritePermission(mode) {
+    if (mode !== 'wotmod_install' && mode !== 'res_mods') return true;
+    const h = this.vfs.rootHandle;
+    if (!h) {
+      throw new Error('먼저 World of Tanks 설치 폴더를 연결해 주세요.');
+    }
+    if (!this.vfs.isWoTRoot) {
+      throw new Error(
+        '하위 폴더(res/packages)가 연결되어 있습니다. 최상위 World of Tanks 폴더를 다시 선택하거나 .wotmod 다운로드를 이용해 주세요.'
+      );
+    }
+    let perm = 'prompt';
+    if (typeof h.queryPermission === 'function') {
+      perm = await h.queryPermission({ mode: 'readwrite' });
+    }
+    if (perm !== 'granted' && typeof h.requestPermission === 'function') {
+      perm = await h.requestPermission({ mode: 'readwrite' });
+    }
+    if (perm !== 'granted') {
+      throw new Error(
+        '월탱 폴더 쓰기 권한이 허용되지 않았습니다. 권한을 허용하거나 ".wotmod 패키지 생성 및 다운로드"를 선택해 주세요.'
+      );
+    }
+    return true;
+  }
+
+  async _writeHandleFile(rootHandle, segments, data) {
+    const clean = segments.filter((s) => s && s !== '.' && s !== '..');
+    if (clean.length === 0) throw new Error('Invalid destination path');
+    let dir = rootHandle;
+    for (let i = 0; i < clean.length - 1; i++) {
+      dir = await dir.getDirectoryHandle(clean[i], { create: true });
+    }
+    const fh = await dir.getFileHandle(clean[clean.length - 1], { create: true });
+    const writable = await fh.createWritable();
+    try {
+      await writable.write(data);
+      await writable.close();
+    } catch (err) {
+      try { await writable.abort(); } catch (_) {}
+      throw err;
+    }
   }
 
   async checkSavedDirectoryHandle() {
@@ -434,6 +495,71 @@ export class BrowserProvider {
     const baseName = safeSkin.toLowerCase().startsWith(safeTank.toLowerCase())
       ? safeSkin
       : `${safeTank}_${safeSkin}`;
+    const gameVer = (this.vfs.gameVersion || '2.4.2.2').replace(/[^0-9a-zA-Z._-]/g, '') || '2.4.2.2';
+
+    // Direct install into the user's connected World of Tanks folder via File System Access API
+    if (payload.mode === 'wotmod_install') {
+      const outBlob = buildWotmodBlob(payload.skinName, payload.vehicleId, ddsOutputs);
+      const outFilename = `skin.${baseName}.wotmod`;
+      const downloadUrl = this._makeExportUrl(outBlob);
+      try {
+        onProgress(`월탱 mods/${gameVer}/ 폴더에 쓰는 중...`);
+        await this._writeHandleFile(this.vfs.rootHandle, ['mods', gameVer, outFilename], outBlob);
+        return {
+          ok: true,
+          mode: payload.mode,
+          files: reportFiles,
+          downloadUrl,
+          downloadName: outFilename,
+          gameVersion: gameVer,
+          message: `월탱 mods/${gameVer}/ 폴더에 바로 설치 완료! (${outFilename}) — 게임 실행 중이라면 클라이언트를 재시작해 주세요.`,
+        };
+      } catch (err) {
+        triggerDownload(outBlob, outFilename);
+        return {
+          ok: true,
+          mode: 'wotmod_export',
+          files: reportFiles,
+          downloadUrl,
+          downloadName: outFilename,
+          gameVersion: gameVer,
+          message: `직접 쓰기 실패(${err.message || '파일 잠금/권한'})로 대신 다운로드했습니다 — mods/${gameVer}/ 에 복사해 주세요.`,
+        };
+      }
+    }
+
+    if (payload.mode === 'res_mods') {
+      try {
+        for (let i = 0; i < ddsOutputs.length; i++) {
+          const f = ddsOutputs[i];
+          onProgress(`res_mods/${gameVer}/ 쓰는 중... (${i + 1}/${ddsOutputs.length})`);
+          const relSegs = String(f.path || '').replace(/\\/g, '/').split('/').filter(Boolean);
+          await this._writeHandleFile(this.vfs.rootHandle, ['res_mods', gameVer, ...relSegs], f.bytes);
+        }
+        return {
+          ok: true,
+          mode: payload.mode,
+          files: reportFiles,
+          gameVersion: gameVer,
+          message: `res_mods/${gameVer}/ 에 ${ddsOutputs.length}개 DDS 직접 설치 완료! — 게임 실행 중이라면 클라이언트를 재시작해 주세요.`,
+        };
+      } catch (err) {
+        const entries = ddsOutputs.map((f) => ({ name: f.path, data: f.bytes }));
+        entries.push(...pngBackups);
+        const outBlob = buildStoredZipBlob(entries);
+        const outFilename = `${baseName}_dds.zip`;
+        const downloadUrl = triggerDownload(outBlob, outFilename);
+        return {
+          ok: true,
+          mode: 'dds_folder',
+          files: reportFiles,
+          downloadUrl,
+          downloadName: outFilename,
+          gameVersion: gameVer,
+          message: `res_mods 직접 쓰기 실패(${err.message || '파일 잠금/권한'})로 대신 ZIP 다운로드했습니다.`,
+        };
+      }
+    }
 
     let outBlob = null;
     let outFilename = '';
@@ -448,7 +574,7 @@ export class BrowserProvider {
     } else {
       outBlob = buildWotmodBlob(payload.skinName, payload.vehicleId, ddsOutputs);
       outFilename = `skin.${baseName}.wotmod`;
-      message = `.wotmod 패키지 생성 완료 — mods/${this.vfs.gameVersion}/ 폴더에 복사하면 바로 적용됩니다 (${outFilename})`;
+      message = `.wotmod 패키지 생성 완료 — mods/${gameVer}/ 폴더에 복사하면 바로 적용됩니다 (${outFilename})`;
     }
 
     const downloadUrl = triggerDownload(outBlob, outFilename);
@@ -458,7 +584,7 @@ export class BrowserProvider {
       files: reportFiles,
       downloadUrl,
       downloadName: outFilename,
-      gameVersion: this.vfs.gameVersion,
+      gameVersion: gameVer,
       message,
     };
   }

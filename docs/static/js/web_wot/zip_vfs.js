@@ -159,6 +159,7 @@ export class BrowserWoTVFS {
   constructor() {
     this.rootHandle = null;
     this.rootName = '';
+    this.isWoTRoot = false;
     this.gameVersion = '2.4.2.2';
     this.pkgIndex = new Map(); // lowerPath -> zipEntry
     this.translations = new Map(); // nation -> Map<msgid, str>
@@ -173,6 +174,7 @@ export class BrowserWoTVFS {
   async openDirectory(dirHandle, onProgress = () => {}) {
     this.rootHandle = dirHandle;
     this.rootName = dirHandle.name;
+    this.isWoTRoot = false;
     this.pkgIndex.clear();
     this.translations.clear();
     this.tanks = [];
@@ -181,6 +183,7 @@ export class BrowserWoTVFS {
 
     // Locate res/packages regardless of whether user picked WoT root, res/, or res/packages/
     let resDir = await tryGetSubDir(dirHandle, 'res');
+    this.isWoTRoot = Boolean(resDir);
     let pkgDir = resDir ? await tryGetSubDir(resDir, 'packages') : await tryGetSubDir(dirHandle, 'packages');
     if (!pkgDir) {
       // Maybe user picked packages/ directly?

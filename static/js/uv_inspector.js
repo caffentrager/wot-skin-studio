@@ -116,6 +116,6 @@ export class UVInspector {
   }
 
   render(bakeEngine, slotKey, slotMeshes) {
-    return this.renderToCanvas(this.canvas, bakeEngine, slotKey, slotMeshes, 384);
+    return this.renderToCanvas(this.canvas, bakeEngine, slotKey, slotMeshes, 512);
   }
 }

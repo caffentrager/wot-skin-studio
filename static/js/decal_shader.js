@@ -91,6 +91,26 @@ void main() {
 }
 `;
 
+// Non-destructive 2D UV Touch-up compositing pass (Original Restore + Direct Brush Paint)
+const TOUCHUP_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uPrevTex;
+uniform sampler2D uBaseTex;
+uniform sampler2D uPaintTex;
+uniform sampler2D uRestoreTex;
+
+void main() {
+  vec4 prev = texture2D(uPrevTex, vUv);
+  vec4 orig = texture2D(uBaseTex, vUv);
+  vec4 pnt = texture2D(uPaintTex, vUv);
+  float rst = texture2D(uRestoreTex, vUv).a;
+  vec3 col = mix(prev.rgb, orig.rgb, clamp(rst, 0.0, 1.0));
+  col = mix(col, pnt.rgb, clamp(pnt.a, 0.0, 1.0));
+  gl_FragColor = vec4(col, prev.a);
+}
+`;
+
 // Pass 0b: Per-mesh UV-space Base Coat (used when a shared texture slot has differing per-part paint configs)
 const BASE_COAT_UV_VERT = /* glsl */ `
 uniform vec2 uUvTileOffset;
@@ -599,6 +619,8 @@ export class UVBakeEngine {
     // 1x1 black dummy texture for slots without an _AO exclude mask
     this.dummyBlackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     this.dummyBlackTex.needsUpdate = true;
+    this.dummyTransparentTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+    this.dummyTransparentTex.needsUpdate = true;
 
     this.baseCoatMat = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
@@ -642,6 +664,19 @@ export class UVBakeEngine {
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: COPY_FRAG,
       uniforms: { uTex: { value: null } },
+      depthTest: false,
+      depthWrite: false,
+    });
+
+    this.touchupMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: TOUCHUP_FRAG,
+      uniforms: {
+        uPrevTex: { value: null },
+        uBaseTex: { value: null },
+        uPaintTex: { value: this.dummyTransparentTex },
+        uRestoreTex: { value: this.dummyTransparentTex },
+      },
       depthTest: false,
       depthWrite: false,
     });
@@ -957,8 +992,9 @@ export class UVBakeEngine {
    * Bake one slot given basePaint config and ordered decals list.
    * @param {boolean} withDilation - run 2-pass UV seam bleeding (recommended for final export & crisp seams)
    * @param {Function|null} applyExclusionsFn - optional (exMap, rebuildManualMask) hook for per-decal 3D exclusions
+   * @param {Object|null} touchup - optional { paintTex, restoreTex, hasContent } 2D touch-up layer
    */
-  bakeSlot(slotKey, basePaint, decals, decalTextures, withDilation = false, applyExclusionsFn = null) {
+  bakeSlot(slotKey, basePaint, decals, decalTextures, withDilation = false, applyExclusionsFn = null, touchup = null) {
     const slot = this.slots.get(slotKey);
     if (!slot) return null;
 
@@ -1119,6 +1155,20 @@ export class UVBakeEngine {
       }
     }
 
+    // Pass N+1: Optional non-destructive 2D UV Touch-up overlay (Original Restore + Direct Paint)
+    if (touchup && touchup.hasContent) {
+      this.touchupMat.uniforms.uPrevTex.value = src.texture;
+      this.touchupMat.uniforms.uBaseTex.value = slot.baseTexture;
+      this.touchupMat.uniforms.uPaintTex.value = touchup.paintTex || this.dummyTransparentTex;
+      this.touchupMat.uniforms.uRestoreTex.value = touchup.restoreTex || this.dummyTransparentTex;
+      this.quadMesh.material = this.touchupMat;
+      renderer.setRenderTarget(dst);
+      renderer.render(this.quadScene, this.orthoCam);
+      const tmp = src;
+      src = dst;
+      dst = tmp;
+    }
+
     // Optional UV seam dilation (pads outward 3px into gutter so game mipmaps stay clean)
     if (withDilation) {
       const tx = 1.0 / slot.width;
@@ -1183,6 +1233,19 @@ export class UVBakeEngine {
       }
     }
     return { enabled: false };
+  }
+
+  /**
+   * Sample a single baked RGB pixel at normalized UV (u, vTop) for the 2D Eyedropper tool.
+   */
+  sampleSlotRgb(slotKey, u, vTop) {
+    const slot = this.slots.get(slotKey);
+    if (!slot || !slot.lastBakedRT) return null;
+    const px = Math.max(0, Math.min(slot.width - 1, Math.floor(u * slot.width)));
+    const py = Math.max(0, Math.min(slot.height - 1, Math.floor((1.0 - vTop) * slot.height)));
+    const buf = new Uint8Array(4);
+    this.renderer.readRenderTargetPixels(slot.lastBakedRT, px, py, 1, 1, buf);
+    return [buf[0], buf[1], buf[2]];
   }
 
   /**
@@ -1279,10 +1342,12 @@ export class UVBakeEngine {
     this.disposeAll();
     this.quadGeo.dispose();
     this.dummyBlackTex.dispose();
+    this.dummyTransparentTex.dispose();
     this.projDepthRT.dispose();
     this.baseCoatMat.dispose();
     this.baseCoatUvMat.dispose();
     this.copyMat.dispose();
+    this.touchupMat.dispose();
     this.decalMat.dispose();
     this.projDepthMat.dispose();
     this.manualMaskMat.dispose();

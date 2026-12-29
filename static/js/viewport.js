@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/controls/OrbitControls.js';
 import { TransformControls } from '../vendor/controls/TransformControls.js';
-import { UVBakeEngine, computeDecalMatrices } from './decal_shader.js?v=3';
+import { UVBakeEngine, computeDecalMatrices } from './decal_shader.js?v=4';
 
 // Subtle 3D overlap overlay shader (shows overlapping UV islands directly on the 3D tank!)
 const OVERLAP_3D_VERT = /* glsl */ `

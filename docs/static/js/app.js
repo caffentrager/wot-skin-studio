@@ -3,9 +3,10 @@
  */
 
 import * as THREE from 'three';
-import { TankViewport } from './viewport.js?v=3';
-import { UVInspector } from './uv_inspector.js';
-import { createProvider } from './provider.js?v=2';
+import { TankViewport } from './viewport.js?v=4';
+import { UVInspector } from './uv_inspector.js?v=4';
+import { UVTouchupController } from './uv_paint.js?v=4';
+import { createProvider } from './provider.js?v=5';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -194,6 +195,37 @@ class SkinStudioApp {
     });
 
     this.uvInspector = new UVInspector($('#uv-canvas'));
+    this.uvTouchup = new UVTouchupController(
+      $('#uv-canvas-wrap'),
+      $('#uv-canvas'),
+      $('#uv-brush-cursor'),
+      {
+        getSlotDimensions: (sk) => {
+          const meta = this.viewport.slotMetaMap.get(sk);
+          return meta ? { width: meta.width, height: meta.height } : { width: 1024, height: 1024 };
+        },
+        sampleBakedRgb: (sk, u, vTop) => this.viewport.bakeEngine.sampleSlotRgb(sk, u, vTop),
+        onColorPicked: (hex) => {
+          $('#uv-brush-color').value = hex;
+          this._setUvTool('brush');
+          this.toast(`색상 추출됨: ${hex}`);
+        },
+        onZoomChanged: (z) => {
+          const btn = $('#btn-uv-zoom-reset');
+          if (!btn) return;
+          const zoomed = z > 1.02;
+          btn.classList.toggle('hidden', !zoomed);
+          if (zoomed) btn.textContent = `${Math.round(z * 100)}%`;
+        },
+        onLiveStroke: (sk) => {
+          this._bakeSingleSlotLive(sk);
+        },
+        onStrokeCommit: (sk) => {
+          this._bakeSingleSlotLive(sk);
+          this.pushHistory();
+        },
+      }
+    );
 
     this._bindUI();
     this._boot();
@@ -222,24 +254,27 @@ class SkinStudioApp {
 
   _configureModeUI() {
     const isBrowser = this.provider.mode === 'browser';
+    const canDirectInstall = !isBrowser || this.provider.supportsDirectInstall();
     $('#server-path-panel').classList.toggle('hidden', isBrowser);
     $('#btn-save-wotpath').classList.toggle('hidden', isBrowser);
     $('#browser-folder-panel').classList.toggle('hidden', !isBrowser);
     $('#settings-modal-title').textContent = isBrowser ? '월탱 클라이언트 폴더 연결 (웹 모드)' : '월탱 설치 경로';
 
-    // Hide local-disk-only export options in pure-browser mode and default to .wotmod download
-    $$('#export-modes [data-server-only="true"]').forEach((el) => {
-      el.classList.toggle('hidden', isBrowser);
+    // Direct install works in both Local Server AND Chromium Browser (File System Access API)!
+    $$('#export-modes [data-direct-install="true"]').forEach((el) => {
+      el.classList.toggle('hidden', !canDirectInstall);
     });
     if (isBrowser) {
-      $('#export-wotmod-desc').textContent = '브라우저에서 DXT1/DXT5 압축 후 .wotmod 파일을 바로 다운로드합니다.';
+      $('#export-wotmod-desc').textContent = '브라우저에서 DXT1/DXT5 압축 후 .wotmod 파일만 따로 다운로드합니다.';
       $('#export-dds-title').textContent = 'DDS 파일 묶음(.zip) 다운로드';
       $('#export-dds-desc').textContent = '원본 경로 구조 그대로 HD/SD DDS를 ZIP으로 다운로드합니다.';
-      $$('#export-modes .radio-card').forEach((c) => c.classList.remove('active'));
-      const wmRadio = $('input[name="export-mode"][value="wotmod_export"]');
-      if (wmRadio) {
-        wmRadio.checked = true;
-        wmRadio.closest('.radio-card')?.classList.add('active');
+      if (!canDirectInstall) {
+        $$('#export-modes .radio-card').forEach((c) => c.classList.remove('active'));
+        const wmRadio = $('input[name="export-mode"][value="wotmod_export"]');
+        if (wmRadio) {
+          wmRadio.checked = true;
+          wmRadio.closest('.radio-card')?.classList.add('active');
+        }
       }
     }
   }
@@ -285,8 +320,9 @@ class SkinStudioApp {
       }
     }
     if (this.status.gameVersion) {
-      $('#export-mods-path').textContent = `mods/${this.status.gameVersion} 폴더에 단일 패키지로 설치됩니다.`;
-      $('#export-resmods-path').textContent = `res_mods/${this.status.gameVersion}/vehicles 경로에 HD/SD DDS를 설치합니다.`;
+      const browserNote = this.provider.mode === 'browser' ? ' (첫 실행 시 브라우저 쓰기 권한 1회 확인)' : '';
+      $('#export-mods-path').textContent = `연결된 월탱 mods/${this.status.gameVersion} 폴더에 .wotmod로 바로 설치합니다.${browserNote}`;
+      $('#export-resmods-path').textContent = `연결된 월탱 res_mods/${this.status.gameVersion}/vehicles 경로에 HD/SD DDS를 직접 설치합니다.${browserNote}`;
     }
   }
 
@@ -444,6 +480,7 @@ class SkinStudioApp {
         this.decals = [];
         this.activeDecalId = null;
         this.basePaint.manualExclusions = {};
+        this.uvTouchup.disposeAll();
         this.undoStack = [];
         this.redoStack = [];
         $$('.vis-chk').forEach((chk) => {
@@ -546,6 +583,7 @@ class SkinStudioApp {
       strip.appendChild(card);
       this.uvMiniCanvases.set(s.slotKey, { canvas, overlapEl, meta: s });
     }
+    this.uvTouchup.setActiveSlot(sel.value || null);
   }
 
   _setUvViewMode(mode) {
@@ -555,8 +593,40 @@ class SkinStudioApp {
     $('#uv-all-strip').classList.toggle('hidden', mode !== 'all');
     $('#uv-single-view').classList.toggle('hidden', mode !== 'single');
     $('#uv-slot-select').classList.toggle('hidden', mode !== 'single');
+    if (mode !== 'single') {
+      $('#btn-uv-zoom-reset')?.classList.add('hidden');
+    } else {
+      this.uvTouchup.setActiveSlot($('#uv-slot-select').value || null);
+    }
     $$('#uv-mode-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.uvmode === mode));
     this.refreshUvInspector();
+  }
+
+  _setUvTool(tool) {
+    this.uvTouchup.setTool(tool);
+    $$('#uv-tool-seg .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.uvtool === tool));
+    const showOpts = tool === 'brush' || tool === 'restore' || tool === 'eraser';
+    $('#uv-brush-opts')?.classList.toggle('hidden', !showOpts);
+    $('#uv-brush-color')?.classList.toggle('hidden', tool !== 'brush');
+  }
+
+  _bakeSingleSlotLive(slotKey) {
+    if (!this.tankHeader || !slotKey) return;
+    const applyEx = (exMap, rebuildMask) => this.viewport.applyManualExclusionsFast(exMap, rebuildMask);
+    this.viewport.bakeEngine.bakeSlot(
+      slotKey,
+      this.basePaint,
+      this.decals,
+      this.decalTextures,
+      false,
+      applyEx,
+      this.uvTouchup.getSlotTouchup(slotKey)
+    );
+    this.viewport.applyManualExclusionsFast(this._getActiveManualExclusions(), false);
+    if (!$('#uv-drawer').classList.contains('hidden') && this.uvViewMode === 'single' && $('#uv-slot-select').value === slotKey) {
+      const meshes = this.viewport.slotMeshMap.get(slotKey) || [];
+      this.uvInspector.render(this.viewport.bakeEngine, slotKey, meshes);
+    }
   }
 
   // ---------------- Decal Library & Textures ----------------
@@ -886,7 +956,8 @@ class SkinStudioApp {
         this.decals,
         this.decalTextures,
         withDilation,
-        applyEx
+        applyEx,
+        this.uvTouchup.getSlotTouchup(slotKey)
       );
     }
     // Restore active layer's exclusions so 3D 'mask' overlay always highlights the currently selected decal
@@ -940,7 +1011,19 @@ class SkinStudioApp {
       decals: this.decals,
       activeDecalId: this.activeDecalId,
       basePaint: this.basePaint,
+      touchupRev: this.uvTouchup.currentRev,
     });
+  }
+
+  _pruneTouchupRevisions() {
+    const keep = new Set([0, this.uvTouchup.currentRev]);
+    for (const snap of [...this.undoStack, ...this.redoStack]) {
+      try {
+        const parsed = JSON.parse(snap);
+        if (parsed.touchupRev !== undefined) keep.add(parsed.touchupRev);
+      } catch (_) {}
+    }
+    this.uvTouchup.pruneRevisions(keep);
   }
 
   pushHistory() {
@@ -949,6 +1032,7 @@ class SkinStudioApp {
     this.undoStack.push(snap);
     if (this.undoStack.length > 40) this.undoStack.shift();
     this.redoStack = [];
+    this._pruneTouchupRevisions();
     this._updateUndoButtons();
   }
 
@@ -1071,6 +1155,7 @@ class SkinStudioApp {
     this.decals = Array.isArray(s.decals) ? s.decals.map((d) => this._normalizeDecal(d)) : [];
     this.activeDecalId = s.activeDecalId || null;
     this.basePaint = this._mergeBasePaint(s.basePaint);
+    this.uvTouchup.restoreRevision(s.touchupRev ?? 0);
     await Promise.all(this.decals.map((d) => this.ensureDecalTexture(d.imageUrl).catch(() => null)));
     this._syncPaintUIFromState();
     this.selectDecal(this.activeDecalId);
@@ -1308,16 +1393,28 @@ class SkinStudioApp {
       return;
     }
 
+    const mode = $('input[name="export-mode"]:checked').value;
     const btn = $('#btn-run-export');
     btn.disabled = true;
     btn.textContent = '내보내는 중...';
 
     try {
+      // Request File System Access readwrite permission immediately within the user click gesture!
+      await this.provider.ensureWritePermission(mode);
+
       const useDilation = $('#export-dilation').checked;
       const applyEx = (exMap, rebuildMask) => this.viewport.applyManualExclusionsFast(exMap, rebuildMask);
       // Re-bake all selected slots with optional UV seam dilation at full native resolution!
       for (const sk of selectedKeys) {
-        this.viewport.bakeEngine.bakeSlot(sk, this.basePaint, this.decals, this.decalTextures, useDilation, applyEx);
+        this.viewport.bakeEngine.bakeSlot(
+          sk,
+          this.basePaint,
+          this.decals,
+          this.decalTextures,
+          useDilation,
+          applyEx,
+          this.uvTouchup.getSlotTouchup(sk)
+        );
       }
       this.viewport.applyManualExclusionsFast(this._getActiveManualExclusions(), false);
 
@@ -1332,7 +1429,6 @@ class SkinStudioApp {
         slotBlobs.push({ slotKey: sk, blob, rawRgba, meta });
       }
 
-      const mode = $('input[name="export-mode"]:checked').value;
       const payload = {
         tankKey: this.currentTankKey,
         vehicleId: this.tankHeader.config.vehicleId,
@@ -1423,6 +1519,7 @@ class SkinStudioApp {
       basePaint: this.basePaint,
       decals: this.decals,
       manualExclusions: this.viewport.getManualExclusions(),
+      uvTouchups: this.uvTouchup.exportToDataUrls(),
     };
     await this.provider.saveProject(body);
     this.toast(`프로젝트 "${name}" 저장 완료`, 'ok');
@@ -1455,6 +1552,7 @@ class SkinStudioApp {
       await Promise.all(this.decals.map((d) => this.ensureDecalTexture(d.imageUrl).catch(() => null)));
       this._syncPaintUIFromState();
       await this.loadTank(data.tankKey, a.chassisIdx || 0, a.turretIdx || 0, a.gunIdx || 0, true);
+      await this.uvTouchup.importFromDataUrls(data.uvTouchups || null);
       this._syncActiveExclusionsToViewport();
       this.bakeAllSlots(false);
       this.undoStack = [];
@@ -1548,9 +1646,32 @@ class SkinStudioApp {
       $('#uv-drawer').classList.add('hidden');
       $('#btn-toggle-uvpanel').classList.remove('active');
     });
-    $('#uv-slot-select').addEventListener('change', () => this.refreshUvInspector());
+    $('#uv-slot-select').addEventListener('change', (e) => {
+      this.uvTouchup.setActiveSlot(e.target.value || null);
+      this.refreshUvInspector();
+    });
     $$('#uv-mode-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => this._setUvViewMode(btn.dataset.uvmode));
+    });
+    $$('#uv-tool-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._setUvTool(btn.dataset.uvtool));
+    });
+    $('#uv-brush-color').addEventListener('input', (e) => this.uvTouchup.setColor(e.target.value));
+    $('#uv-brush-size').addEventListener('input', (e) => {
+      this.uvTouchup.setSize(parseFloat(e.target.value));
+      $('#val-uv-size').textContent = e.target.value;
+    });
+    $('#uv-brush-hard').addEventListener('input', (e) => this.uvTouchup.setHardness(parseFloat(e.target.value) / 100));
+    $('#uv-brush-op').addEventListener('input', (e) => this.uvTouchup.setOpacity(parseFloat(e.target.value) / 100));
+    $('#btn-uv-zoom-reset').addEventListener('click', () => this.uvTouchup.resetView());
+    $('#btn-uv-clear-touchup').addEventListener('click', () => {
+      const sk = $('#uv-slot-select').value;
+      if (!sk) return;
+      if (this.uvTouchup.clearSlot(sk)) {
+        this._bakeSingleSlotLive(sk);
+        this.pushHistory();
+        this.toast('이 슬롯의 2D 터치업을 초기화했습니다.');
+      }
     });
     $('#uv-chk-wire').addEventListener('change', (e) => {
       this.uvInspector.showWireframe = e.target.checked;
@@ -2055,7 +2176,7 @@ class SkinStudioApp {
         return;
       }
 
-      if (isTextEditing || e.target.matches('select')) return;
+      if (isTextEditing || e.target.matches('select, input[type="color"]')) return;
       if (e.altKey) return;
       if (e.code === 'Digit1') {
         this._setMode('surface');
@@ -2067,7 +2188,7 @@ class SkinStudioApp {
         this._setMode('scale');
       } else if (e.code === 'KeyX') {
         this._setMode(this.viewport.interactionMode === 'mask' ? 'surface' : 'mask');
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.target.matches('input, select, textarea')) {
         this._deleteActiveDecal();
       }
     });

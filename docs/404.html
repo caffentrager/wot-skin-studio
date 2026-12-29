@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/400.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/jetbrains-mono@5.0.20/500.css" />
-  <link rel="stylesheet" href="./static/style.css" />
+  <link rel="stylesheet" href="./static/style.css?v=5" />
   <script type="importmap">
     {
       "imports": {
@@ -328,13 +328,41 @@
           <div class="uv-drawer-subbar">
             <label class="inline-chk"><input type="checkbox" id="uv-chk-wire" checked /> UV 선</label>
             <label class="inline-chk"><input type="checkbox" id="uv-chk-overlap" checked /> 겹침 표시</label>
+            <button id="btn-uv-zoom-reset" class="btn-xs uv-zoom-pill hidden" title="확대 배율 100%로 초기화">100%</button>
           </div>
           <!-- All-slots live strip -->
           <div id="uv-all-strip" class="uv-all-strip"></div>
-          <!-- Single enlarged slot view -->
+          <!-- Single enlarged slot view + Lightweight 2D Touch-up -->
           <div id="uv-single-view" class="hidden">
-            <div class="uv-canvas-wrap">
-              <canvas id="uv-canvas" width="384" height="384"></canvas>
+            <div class="uv-touchup-bar">
+              <div class="seg-group uv-tool-seg" id="uv-tool-seg">
+                <button class="seg-btn active" data-uvtool="view" title="보기 / 확대 시 드래그 이동">보기</button>
+                <button class="seg-btn" data-uvtool="restore" title="원본 복구 브러시 — 데칼이 튄 부분을 원본 월탱 텍스처로 복원 (Shift+클릭 직선)">복구</button>
+                <button class="seg-btn" data-uvtool="brush" title="직접 브러시 덧칠 (Shift+클릭 직선)">브러시</button>
+                <button class="seg-btn" data-uvtool="eraser" title="2D 브러시/복구 흔적 지우기">지우개</button>
+                <button class="seg-btn" data-uvtool="eyedropper" title="UV 텍스처에서 색상 추출">스포이드</button>
+              </div>
+              <button id="btn-uv-clear-touchup" class="btn-xs btn-danger-ghost" title="이 슬롯의 2D 터치업 전체 초기화">초기화</button>
+            </div>
+            <div id="uv-brush-opts" class="uv-brush-opts hidden">
+              <input type="color" id="uv-brush-color" class="uv-color-pick hidden" value="#8f949a" title="브러시 색상" />
+              <label class="uv-mini-slider" title="브러시 크기">
+                <span>크기</span>
+                <input type="range" id="uv-brush-size" min="2" max="140" step="1" value="28" />
+                <span id="val-uv-size" class="mono-val">28</span>
+              </label>
+              <label class="uv-mini-slider" title="경도 (높을수록 선명한 경계)">
+                <span>경도</span>
+                <input type="range" id="uv-brush-hard" min="0" max="100" step="5" value="65" />
+              </label>
+              <label class="uv-mini-slider" title="불투명도">
+                <span>강도</span>
+                <input type="range" id="uv-brush-op" min="10" max="100" step="5" value="100" />
+              </label>
+            </div>
+            <div id="uv-canvas-wrap" class="uv-canvas-wrap" title="휠: 확대/축소 · 우클릭 드래그: 이동 · Shift+클릭: 직선">
+              <canvas id="uv-canvas" width="512" height="512"></canvas>
+              <div id="uv-brush-cursor" class="uv-brush-cursor hidden"></div>
             </div>
             <div id="uv-meta-bar" class="uv-meta-bar">-</div>
           </div>
@@ -629,7 +657,7 @@
         <div class="field-block">
           <span class="sub-label">출력 방식</span>
           <div class="radio-cards" id="export-modes">
-            <label class="radio-card active" data-server-only="true">
+            <label class="radio-card active" data-direct-install="true">
               <input type="radio" name="export-mode" value="wotmod_install" checked />
               <div>
                 <strong>월탱 mods 폴더에 .wotmod 바로 설치</strong>
@@ -643,7 +671,7 @@
                 <small id="export-wotmod-desc">exports 폴더에 저장하거나 브라우저로 바로 다운로드합니다.</small>
               </div>
             </label>
-            <label class="radio-card" data-server-only="true">
+            <label class="radio-card" data-direct-install="true">
               <input type="radio" name="export-mode" value="res_mods" />
               <div>
                 <strong>res_mods 폴더에 DDS 직접 복사</strong>
@@ -737,6 +765,6 @@
 
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./static/js/app.js?v=3"></script>
+  <script type="module" src="./static/js/app.js?v=5"></script>
 </body>
 </html>
