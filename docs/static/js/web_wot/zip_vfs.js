@@ -629,7 +629,8 @@ export class BrowserWoTVFS {
         let sub = null;
         try {
           sub = extractSubmesh(sections, vName, pName, pgIdx, boneWorld);
-        } catch (_) {
+        } catch (err) {
+          console.warn(`[BrowserWoTVFS] extractSubmesh skipped (${partRole}, ${vName}/${pName}):`, err);
           continue;
         }
         if (!sub || sub.idx.length === 0 || sub.pos.length === 0) continue;

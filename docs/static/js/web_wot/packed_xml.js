@@ -93,7 +93,13 @@ function readPackedValue(dtype, bytes, dv, start, end) {
     return len > 0 && bytes[start] !== 0;
   }
   if (dtype === 5) {
-    return '';
+    // BigWorld PackedSection encodes valid Base64-like strings (including "vertices"!) as dtype=5 blobs.
+    // Re-encode raw bytes to standard Base64 to match Python base64.b64encode identically.
+    let bin = '';
+    for (let i = start; i < end; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
   }
   return textDecoder.decode(bytes.subarray(start, end)).trim();
 }
