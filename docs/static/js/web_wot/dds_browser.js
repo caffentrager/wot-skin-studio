@@ -261,14 +261,39 @@ export function decodeWotNormalCanvas(ddsBytes, maxSize = 1024) {
   const { width, height, rgba } = dec;
   const nPx = width * height;
 
-  // Detect whether A channel carries X (DXT5nm) or R carries X (legacy DXT1)
-  let aMean = 0, aVar = 0;
-  const step = Math.max(1, Math.floor(nPx / 1024));
-  let cnt = 0;
-  for (let i = 0; i < nPx; i += step) { aMean += rgba[i * 4 + 3]; cnt++; }
+  // Detect whether A channel carries X (WoT DXT5nm) or R carries X (legacy DXT1).
+  // Sample an interior 2D grid (never a power-of-two linear stride that aliases onto column x=0!)
+  let aMean = 0, rMean = 0, cnt = 0;
+  const gx = Math.min(32, width);
+  const gy = Math.min(32, height);
+  for (let iy = 0; iy < gy; iy++) {
+    const y = Math.floor(((iy + 0.5) * height) / gy);
+    for (let ix = 0; ix < gx; ix++) {
+      const x = Math.floor(((ix + 0.5) * width) / gx);
+      const k = (y * width + x) * 4;
+      rMean += rgba[k];
+      aMean += rgba[k + 3];
+      cnt++;
+    }
+  }
   aMean /= Math.max(1, cnt);
-  for (let i = 0; i < nPx; i += step) { const d = rgba[i * 4 + 3] - aMean; aVar += d * d; }
-  const useAlphaX = Math.sqrt(aVar / Math.max(1, cnt)) > 0.6;
+  rMean /= Math.max(1, cnt);
+  let aVar = 0, rVar = 0;
+  for (let iy = 0; iy < gy; iy++) {
+    const y = Math.floor(((iy + 0.5) * height) / gy);
+    for (let ix = 0; ix < gx; ix++) {
+      const x = Math.floor(((ix + 0.5) * width) / gx);
+      const k = (y * width + x) * 4;
+      const dr = rgba[k] - rMean;
+      const da = rgba[k + 3] - aMean;
+      rVar += dr * dr;
+      aVar += da * da;
+    }
+  }
+  const aStd = Math.sqrt(aVar / Math.max(1, cnt));
+  const rStd = Math.sqrt(rVar / Math.max(1, cnt));
+  // Default to WoT DXT5nm (Alpha=X); only fall back to Red=X if Alpha is flat AND Red actually varies
+  const useAlphaX = !(aStd < 0.5 && rStd > 2.5);
 
   const out = new Uint8Array(nPx * 4);
   for (let i = 0; i < nPx; i++) {
@@ -293,18 +318,12 @@ export function decodeWotPbrCanvas(gmmBytes, aoBytes, maxSize = 1024) {
   const height = gmmDec ? gmmDec.height : aoDec.height;
   const out = new Uint8Array(width * height * 4);
 
-  // Resample AO if different resolution
+  // Resample AO in straight-alpha space (never 2D canvas drawImage, which premultiplies & wipes AO.G where AO.A==0!)
   let aoRgba = null;
   if (aoDec) {
-    if (aoDec.width === width && aoDec.height === height) {
-      aoRgba = aoDec.rgba;
-    } else {
-      const ac = rgbaToCanvas(aoDec.rgba, aoDec.width, aoDec.height, 4096);
-      const rc = document.createElement('canvas');
-      rc.width = width; rc.height = height;
-      rc.getContext('2d').drawImage(ac, 0, 0, width, height);
-      aoRgba = rc.getContext('2d').getImageData(0, 0, width, height).data;
-    }
+    aoRgba = (aoDec.width === width && aoDec.height === height)
+      ? aoDec.rgba
+      : resizeStraightRgba(aoDec.rgba, aoDec.width, aoDec.height, width, height);
   }
 
   for (let i = 0; i < width * height; i++) {

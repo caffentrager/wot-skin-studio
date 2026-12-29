@@ -5,10 +5,10 @@
  * indexing 50+ GB of WoT packages in ~2 seconds with <30 MB RAM and zero server required.
  */
 
-import { parseXml } from './packed_xml.js';
-import { extractSubmesh, identityMat4, mulMat4Row, parseBinSection } from './primitives.js';
+import { parseXml } from './packed_xml.js?v=2';
+import { extractSubmesh, identityMat4, mulMat4Row, parseBinSection } from './primitives.js?v=2';
 import { parseMoCatalog } from './mo_parser.js';
-import { parseDdsHeader } from './dds_browser.js';
+import { parseDdsHeader } from './dds_browser.js?v=2';
 
 const utf8 = new TextDecoder('utf-8');
 

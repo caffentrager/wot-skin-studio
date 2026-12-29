@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { TankViewport } from './viewport.js';
 import { UVInspector } from './uv_inspector.js';
-import { createProvider } from './provider.js';
+import { createProvider } from './provider.js?v=2';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));

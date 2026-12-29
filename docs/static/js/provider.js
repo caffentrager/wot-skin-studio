@@ -4,7 +4,7 @@
  */
 
 import * as THREE from 'three';
-import { BrowserWoTVFS } from './web_wot/zip_vfs.js';
+import { BrowserWoTVFS } from './web_wot/zip_vfs.js?v=2';
 import {
   decodeWotAlbedoCanvas,
   decodeWotExcludeCanvas,
@@ -12,7 +12,7 @@ import {
   decodeWotPbrCanvas,
   exportWotTexturePairBrowser,
   exportWotTexturePairFromRgbaBrowser,
-} from './web_wot/dds_browser.js';
+} from './web_wot/dds_browser.js?v=2';
 import { buildStoredZipBlob, buildWotmodBlob, safeAsciiSlug } from './web_wot/wotmod_zip.js';
 import { idbStore } from './web_wot/idb_store.js';
 
